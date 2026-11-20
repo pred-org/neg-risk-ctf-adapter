@@ -132,14 +132,14 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         bytes32 conditionId = _prepareCondition(questionId);
         
         // Get position IDs
-        // CTFExchange uses opposite mapping: index 1 = NO, index 2 = YES (opposite of NegRiskAdapter)
+        // YES = index set 1 (outcome slot 0), NO = index set 2 (outcome slot 1)
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
         
         // Distribute tokens to users
@@ -197,11 +197,11 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
 
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
 
         uint256 tokenAmount = 100e6;
@@ -266,14 +266,14 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         bytes32 conditionId = _prepareCondition(questionId);
         
         // Get position IDs
-        // CTFExchange uses opposite mapping: index 1 = NO, index 2 = YES (opposite of NegRiskAdapter)
+        // YES = index set 1 (outcome slot 0), NO = index set 2 (outcome slot 1)
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
         
         // Distribute tokens to users
@@ -341,11 +341,11 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         // Verify results - inline verification to avoid stack too deep
         uint256 customYesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 customNoPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
         
         assertEq(ctf.balanceOf(user1, customYesPositionId), 100e6 - yesAmounts[0], "User1 YES tokens should be reduced");
@@ -434,8 +434,8 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         uint256 noAmount
     ) internal view returns (uint256) {
         uint256 denom = ctf.payoutDenominator(conditionId);
-        uint256 yesNum = ctf.payoutNumerators(conditionId, 1);
-        uint256 noNum = ctf.payoutNumerators(conditionId, 0);
+        uint256 yesNum = ctf.payoutNumerators(conditionId, 0);
+        uint256 noNum = ctf.payoutNumerators(conditionId, 1);
         return (yesAmount * yesNum / denom) + (noAmount * noNum / denom);
     }
 
@@ -452,14 +452,14 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
     function _resolveCondition(bytes32 questionId, bool outcome) internal {
         uint256[] memory payouts = new uint256[](2);
         // CTF payout array indices map to outcome slots:
-        // payoutNumerators[0] = outcome slot 0 → index set 1 (NO in CTFExchange)
-        // payoutNumerators[1] = outcome slot 1 → index set 2 (YES in CTFExchange)
+        // payoutNumerators[0] = outcome slot 0 → index set 1 (YES)
+        // payoutNumerators[1] = outcome slot 1 → index set 2 (NO)
         if (outcome) {
-            payouts[0] = 0; // NO gets 0
-            payouts[1] = 1; // YES wins - gets 1
+            payouts[0] = 1; // YES wins - gets 1
+            payouts[1] = 0; // NO gets 0
         } else {
-            payouts[0] = 1; // NO wins - gets 1
-            payouts[1] = 0; // YES gets 0
+            payouts[0] = 0; // YES gets 0
+            payouts[1] = 1; // NO wins - gets 1
         }
         
         vm.prank(oracle);
@@ -469,10 +469,10 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
     function _resolveCondition5050(bytes32 questionId) internal {
         uint256[] memory payouts = new uint256[](2);
         // CTF payout array indices map to outcome slots:
-        // payoutNumerators[0] = outcome slot 0 → index set 1 (NO in CTFExchange)
-        // payoutNumerators[1] = outcome slot 1 → index set 2 (YES in CTFExchange)
-        payouts[0] = 1; // NO gets 1
-        payouts[1] = 1; // YES gets 1 (50-50 split)
+        // payoutNumerators[0] = outcome slot 0 → index set 1 (YES)
+        // payoutNumerators[1] = outcome slot 1 → index set 2 (NO)
+        payouts[0] = 1; // YES gets 1
+        payouts[1] = 1; // NO gets 1 (50-50 split)
         
         vm.prank(oracle);
         ctf.reportPayouts(questionId, payouts);
@@ -502,14 +502,14 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
 
     function _distributeTokensToUsers(bytes32 conditionId, uint256 amount) internal {
         // Get position IDs
-        // CTFExchange uses opposite mapping: index 1 = NO, index 2 = YES (opposite of NegRiskAdapter)
+        // YES = index set 1 (outcome slot 0), NO = index set 2 (outcome slot 1)
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
         
         // Mint tokens for user1
@@ -546,14 +546,14 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         uint256 user1ExpectedUSDC,
         uint256 user2ExpectedUSDC
     ) internal {
-        // CTFExchange uses opposite mapping: index 1 = NO, index 2 = YES
+        // YES = index set 1 (outcome slot 0), NO = index set 2 (outcome slot 1)
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
         
         // Check token balances after redemption
@@ -591,14 +591,14 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         uint256 user1ExpectedUSDC,
         uint256 user2ExpectedUSDC
     ) internal {
-        // CTFExchange uses opposite mapping: index 1 = NO, index 2 = YES
+        // YES = index set 1 (outcome slot 0), NO = index set 2 (outcome slot 1)
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(usdc),
-            CTHelpers.getCollectionId(bytes32(0), conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), conditionId, 2)
         );
         
         // Check token balances after redemption
@@ -625,5 +625,100 @@ contract CtfExchangeBatchRedeemTest is TestHelper {
         assertEq(ctf.balanceOf(address(batchRedeem), yesPositionId), 0, "Batch redeem contract should have no YES tokens");
         assertEq(ctf.balanceOf(address(batchRedeem), noPositionId), 0, "Batch redeem contract should have no NO tokens");
     }
-}
 
+    /*//////////////////////////////////////////////////////////////
+                  YES = INDEX SET 1 / FRACTIONAL PAYOUTS
+    //////////////////////////////////////////////////////////////*/
+
+    function _pos(bytes32 conditionId, uint256 indexSet) internal view returns (uint256) {
+        return CTHelpers.getPositionId(address(usdc), CTHelpers.getCollectionId(bytes32(0), conditionId, indexSet));
+    }
+
+    function _reportVector(bytes32 questionId, uint256 slot0, uint256 slot1) internal {
+        uint256[] memory payouts = new uint256[](2);
+        payouts[0] = slot0;
+        payouts[1] = slot1;
+        vm.prank(oracle);
+        ctf.reportPayouts(questionId, payouts);
+    }
+
+    function _redeemOne(bytes32 conditionId, address user, uint256 yesAmount, uint256 noAmount)
+        internal
+        returns (uint256 paid)
+    {
+        address[] memory users = new address[](1);
+        users[0] = user;
+        uint256[] memory yesAmounts = new uint256[](1);
+        yesAmounts[0] = yesAmount;
+        uint256[] memory noAmounts = new uint256[](1);
+        noAmounts[0] = noAmount;
+        uint256 before = usdc.balanceOf(user);
+        vm.prank(operator);
+        batchRedeem.batchRedeemCondition(conditionId, users, yesAmounts, noAmounts);
+        paid = usdc.balanceOf(user) - before;
+    }
+
+    /// @notice YES amounts are pulled from index set 1 and NO amounts from index set 2.
+    function test_yesPulledFromIndexSet1_noFromIndexSet2() public {
+        bytes32 questionId = keccak256("Order check");
+        bytes32 conditionId = _prepareCondition(questionId);
+        _distributeTokensToUsers(conditionId, 100e6);
+        _resolveCondition(questionId, true);
+
+        _redeemOne(conditionId, user1, 40e6, 10e6);
+
+        assertEq(ctf.balanceOf(user1, _pos(conditionId, 1)), 60e6, "YES (index set 1) reduced by 40");
+        assertEq(ctf.balanceOf(user1, _pos(conditionId, 2)), 90e6, "NO (index set 2) reduced by 10");
+    }
+
+    /// @notice YES wins ([1, 0], slot 0): YES pays in full, NO pays nothing.
+    function test_yesWins_paysYesHolder() public {
+        bytes32 questionId = keccak256("YES wins");
+        bytes32 conditionId = _prepareCondition(questionId);
+        _distributeTokensToUsers(conditionId, 100e6);
+        _resolveCondition(questionId, true);
+
+        assertEq(_redeemOne(conditionId, user1, 100e6, 0), 100e6, "YES pays in full");
+        assertEq(_redeemOne(conditionId, user2, 0, 100e6), 0, "NO pays nothing");
+    }
+
+    /// @notice Fractional result [300000, 700000]: YES pays 0.30, NO pays 0.70.
+    function test_fractional_yes30_no70() public {
+        bytes32 questionId = keccak256("30/70");
+        bytes32 conditionId = _prepareCondition(questionId);
+        _distributeTokensToUsers(conditionId, 100e6);
+        _reportVector(questionId, 300_000, 700_000);
+
+        assertEq(_redeemOne(conditionId, user1, 100e6, 0), 30e6, "YES pays 0.30");
+        assertEq(_redeemOne(conditionId, user2, 0, 100e6), 70e6, "NO pays 0.70");
+    }
+
+    /// @notice Fractional result paid to a user holding both sides.
+    function test_fractional_bothSidesOneUser() public {
+        bytes32 questionId = keccak256("30/70 both sides");
+        bytes32 conditionId = _prepareCondition(questionId);
+        _distributeTokensToUsers(conditionId, 100e6);
+        _reportVector(questionId, 300_000, 700_000);
+
+        assertEq(_redeemOne(conditionId, user1, 50e6, 50e6), 15e6 + 35e6);
+    }
+
+    /// @notice For any result and amounts, a user is paid exactly
+    ///         floor(yes * yesNum / 1e6) + floor(no * noNum / 1e6), never more than the tokens redeemed.
+    function testFuzz_fractionalPayoutMatchesResult(uint256 yesNum, uint256 yesAmount, uint256 noAmount) public {
+        uint256 d = 1_000_000;
+        yesNum = bound(yesNum, 0, d);
+        yesAmount = bound(yesAmount, 0, 100e6);
+        noAmount = bound(noAmount, 0, 100e6);
+        vm.assume(yesAmount + noAmount > 0);
+
+        bytes32 questionId = keccak256("fuzz");
+        bytes32 conditionId = _prepareCondition(questionId);
+        _distributeTokensToUsers(conditionId, 100e6);
+        _reportVector(questionId, yesNum, d - yesNum);
+
+        uint256 paid = _redeemOne(conditionId, user1, yesAmount, noAmount);
+        assertEq(paid, yesAmount * yesNum / d + noAmount * (d - yesNum) / d);
+        assertLe(paid, yesAmount + noAmount);
+    }
+}

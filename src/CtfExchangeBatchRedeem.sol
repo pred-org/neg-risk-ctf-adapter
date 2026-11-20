@@ -215,14 +215,14 @@ contract CtfExchangeBatchRedeem is ERC1155TokenReceiver, ICtfExchangeBatchRedeem
         if (_users.length == 0) revert NoTokensToRedeem();
 
         // Calculate position IDs from condition ID
-        // CTFExchange uses opposite mapping: index 1 = NO, index 2 = YES (opposite of NegRiskAdapter)
+        // YES = index set 1 (outcome slot 0), NO = index set 2 (outcome slot 1)
         uint256 yesPositionId = CTHelpers.getPositionId(
             address(col),
-            CTHelpers.getCollectionId(bytes32(0), _conditionId, 2)
+            CTHelpers.getCollectionId(bytes32(0), _conditionId, 1)
         );
         uint256 noPositionId = CTHelpers.getPositionId(
             address(col),
-            CTHelpers.getCollectionId(bytes32(0), _conditionId, 1)
+            CTHelpers.getCollectionId(bytes32(0), _conditionId, 2)
         );
 
         uint256 totalPayout = 0;
