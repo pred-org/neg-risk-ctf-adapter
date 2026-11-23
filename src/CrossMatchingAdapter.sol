@@ -83,33 +83,50 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         bytes32 orderHash;
     }
 
-    /// @notice Modifier to check that all unresolved questions are present in the orders
+    /// @notice Modifier to check that the orders cover exactly the market's unresolved questions
     /// @param marketId The market ID to check
+    /// @param takerOrder The taker order
     /// @param makerOrders Array of maker orders
     modifier allUnresolvedQuestionsPresent(
         bytes32 marketId,
+        OrderIntent calldata takerOrder,
         OrderIntent[] calldata makerOrders
     ) {
-        validateAllUnresolvedQuestionsPresentLength(marketId, makerOrders);
+        validateAllUnresolvedQuestionsPresentLength(marketId, takerOrder, makerOrders);
         _;
     }
 
+    /// @dev The orders (taker included) must cover exactly the market's unresolved questions: one order per
+    /// unresolved question, none on a resolved question, none twice, none from another market
     function validateAllUnresolvedQuestionsPresentLength(
         bytes32 marketId,
+        OrderIntent calldata takerOrder,
         OrderIntent[] calldata makerOrders
     ) internal view {
         uint256 questionCount = neg.getQuestionCount(marketId);
-        uint256 unresolvedQuestionCount = 0;
+        uint256 unresolved; // bit i set: question i is unresolved
         for (uint256 i = 0; i < questionCount; i++) {
             bytes32 questionId = NegRiskIdLib.getQuestionId(marketId, uint8(i));
             if (_isQuestionUnresolved(questionId)) {
-                unresolvedQuestionCount++;
+                unresolved |= 1 << i;
             }
         }
-        // For unresolved questions, we need exactly one order per question
-        if (makerOrders.length + 1 != unresolvedQuestionCount) {
-            revert MissingUnresolvedQuestion();
+
+        uint256 covered = _questionBit(marketId, takerOrder.order.questionId);
+        for (uint256 i = 0; i < makerOrders.length; i++) {
+            uint256 bit = _questionBit(marketId, makerOrders[i].order.questionId);
+            // Two orders on the same question
+            if (covered & bit != 0) revert MissingUnresolvedQuestion();
+            covered |= bit;
         }
+        // For unresolved questions, we need exactly one order per question
+        if (covered != unresolved) revert MissingUnresolvedQuestion();
+    }
+
+    /// @dev The question as one bit of its market's question set; reverts if it belongs to another market
+    function _questionBit(bytes32 marketId, bytes32 questionId) internal pure returns (uint256) {
+        if (NegRiskIdLib.getMarketId(questionId) != marketId) revert MissingUnresolvedQuestion();
+        return 1 << NegRiskIdLib.getQuestionIndex(questionId);
     }
 
     /// @notice Internal function to check if a question is unresolved using NegRiskOperator
@@ -206,7 +223,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         ICrossMatchingAdapter.MakerOrder calldata makerGroup,
         uint256 takerFillAmount,
         uint256 takerFeeAmount
-    ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, makerGroup.orders) {
+    ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
         (uint256 fillAmount, Parsed[] memory parsedOrders) = _parseTakerOrderShort(takerOrder, takerFillAmount, takerFeeAmount, makerGroup.orders.length);
         
         (uint256 totalSellUSDC, uint256 totalCombinedPrice) = _parseMakerOrdersShort(makerGroup, parsedOrders, fillAmount);
@@ -386,7 +403,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         ICrossMatchingAdapter.MakerOrder calldata makerGroup,
         uint256 takerFillAmount,
         uint256 takerFeeAmount
-    ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, makerGroup.orders) {
+    ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
         // Cross-matching function that handles scenarios including resolved questions:
         // 
         // Scenario 1: All buy orders (e.g., 4 users buying Yes1, Yes2, Yes3, Yes4)

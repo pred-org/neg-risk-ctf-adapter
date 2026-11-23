@@ -618,22 +618,26 @@ Calls `ctf.splitPosition` with WCOL as collateral and the partition helper
 ### Function: `validateAllUnresolvedQuestionsPresentLength`
 
 **Functionality:**
-Validates that all unresolved questions in a market are represented in the maker orders array.
+Validates that the orders (taker included) cover exactly the market's unresolved questions: one order per unresolved question, none on a resolved question, none on the same question twice, none from another market.
 
 **Why Required:**
-Cross-matching requires all unresolved questions to be present in orders to ensure proper token creation and distribution.
+A LONG cross-match converts the pivot's NO into a YES for every other question, so an order on a resolved question in place of a missing unresolved one would still settle: the buyer pays for a worthless YES and the missing question's YES is left in the adapter. A SHORT cross-match would fail deep inside the CTF instead. Checking the exact set rejects both up front. A count alone is not enough.
 
 **Inputs:**
 
 - `marketId` (bytes32): The market identifier
-- `makerOrders` (ICTFExchange.OrderIntent[]): Array of maker orders
+- `takerOrder` (OrderIntent): The taker's order
+- `makerOrders` (OrderIntent[]): The group's maker orders
 
 **Outputs:**
 None (internal view function)
 
 **Validation:**
 
-- Reverts with `MissingUnresolvedQuestion` if `makerOrders.length + 1 != unresolvedQuestionCount`
+1. Builds a bitmask of the market's unresolved questions (bit i = question i unresolved)
+2. Builds a bitmask of the orders' questions, taker first; each question must belong to `marketId` and appear once
+3. Requires the two bitmasks to be equal
+4. Reverts with `MissingUnresolvedQuestion` otherwise
 
 ---
 
@@ -667,10 +671,10 @@ Cross-matching should only process orders for unresolved questions.
 ### Modifier: `allUnresolvedQuestionsPresent`
 
 **Functionality:**
-Ensures all unresolved questions in a market are present in the maker orders before executing cross-matching.
+Runs `validateAllUnresolvedQuestionsPresentLength` with the taker order and the group's maker orders before executing a cross-match.
 
 **Why Required:**
-Prevents incomplete cross-matches that could lead to incorrect token distributions.
+Prevents cross-matches whose orders don't cover exactly the unresolved questions, which could sell a resolved question's worthless YES or leave positions in the adapter.
 
 **Usage:**
 Applied to `crossMatchLongOrders` and `crossMatchShortOrders` functions
@@ -692,7 +696,7 @@ Applied to `crossMatchLongOrders` and `crossMatchShortOrders` functions
 
 1. **WCOL Balance**: After any cross-matching operation, the adapter's WCOL balance should return to zero (all minted WCOL must be burned)
 2. **Price Sum**: For all orders in a cross-match, `sum(prices) >= 1` (in 6-decimal fixed point)
-3. **Question Coverage**: For a market with N unresolved questions, exactly N orders must be provided (one per question)
+3. **Question Coverage**: For a market with N unresolved questions, exactly N orders must be provided, one on each unresolved question (taker included): none on a resolved question, none twice, none from another market
 4. **Token Conservation**: All tokens created must be distributed or burned (no tokens left in adapter after operation)
 5. **Fee Accounting**: Every fee is paid in USDC to the fee receiver exactly once, with a `FeeCharged` event; fees never change share amounts or WCOL supply. The adapter ends every cross-match with no USDC, WCOL or positions (stray USDC goes to the fee receiver, stray WCOL to the taker)
 

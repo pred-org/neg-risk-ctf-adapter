@@ -614,25 +614,26 @@ Calls `ctf.splitPosition` with WCOL as collateral and the partition helper
 ### Function: `validateAllUnresolvedQuestionsPresentLength`
 
 **Functionality:**
-Validates that all unresolved questions in a market are represented in the maker orders array. This ensures complete coverage for cross-matching operations.
+Validates that the orders (taker included) cover exactly the market's unresolved questions: one order per unresolved question, none on a resolved question, none on the same question twice, none from another market.
 
 **Why Required:**
-Cross-matching requires all unresolved questions to be present in the orders to ensure proper token creation and distribution. Missing questions would cause the mechanism to fail or create incorrect positions.
+A LONG cross-match converts the pivot's NO into a YES for every other question, so an order on a resolved question in place of a missing unresolved one would still settle: the buyer pays for a worthless YES and the missing question's YES is left in the adapter. A SHORT cross-match would fail deep inside the CTF instead. Checking the exact set rejects both up front. A count alone is not enough.
 
 **Inputs:**
 
 - `marketId` (bytes32): The market identifier
-- `makerOrders` (ICTFExchange.OrderIntent[]): Array of maker orders
+- `takerOrder` (OrderIntent): The taker's order
+- `makerOrders` (OrderIntent[]): The group's maker orders
 
 **Outputs:**
 None (internal view function)
 
 **Key Operations:**
 
-1. Gets total question count for the market
-2. Counts unresolved questions
-3. Validates that makerOrders.length + 1 equals unresolvedQuestionCount
-4. Reverts with `MissingUnresolvedQuestion` if validation fails
+1. Builds a bitmask of the market's unresolved questions (bit i = question i unresolved)
+2. Builds a bitmask of the orders' questions, taker first; each question must belong to `marketId` and appear once
+3. Requires the two bitmasks to be equal
+4. Reverts with `MissingUnresolvedQuestion` otherwise
 
 ---
 
@@ -666,10 +667,10 @@ Cross-matching should only process orders for unresolved questions. Resolved que
 ### Modifier: `allUnresolvedQuestionsPresent`
 
 **Functionality:**
-Modifier that ensures all unresolved questions in a market are present in the maker orders before executing cross-matching.
+Runs `validateAllUnresolvedQuestionsPresentLength` with the taker order and the group's maker orders before executing a cross-match.
 
 **Why Required:**
-This modifier provides a security check to ensure cross-matching operations are only executed when all required questions are present. It prevents incomplete cross-matches that could lead to incorrect token distributions.
+Prevents cross-matches whose orders don't cover exactly the unresolved questions, which could sell a resolved question's worthless YES or leave positions in the adapter.
 
 **Usage:**
 Applied to `crossMatchLongOrders` and `crossMatchShortOrders` functions
