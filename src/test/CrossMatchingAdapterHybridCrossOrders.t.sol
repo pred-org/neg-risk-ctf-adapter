@@ -98,7 +98,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         vm.label(address(negRiskOperator), "NegRiskOperator");        vm.label(address(negRiskAdapter), "NegRiskAdapter");
 
         // Deploy real CTFExchange contract
-        ctfExchange = new CTFExchange(address(usdc), address(negRiskAdapter), address(0), address(0));
+        ctfExchange = new CTFExchange(address(usdc), address(negRiskAdapter), address(0), address(0), makeAddr("feeReceiver"));
         vm.label(address(ctfExchange), "CTFExchange");
 
         // Deploy RevNegRiskAdapter
@@ -113,7 +113,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         vm.stopPrank();
 
         // Deploy CrossMatchingAdapter
-        adapter = new CrossMatchingAdapter(negRiskOperator, ICTFExchange(address(ctfExchange)), IRevNegRiskAdapter(address(revNegRiskAdapter)));
+        adapter = new CrossMatchingAdapter(negRiskOperator, ICTFExchange(address(ctfExchange)), IRevNegRiskAdapter(address(revNegRiskAdapter)), makeAddr("feeReceiver"));
         vm.label(address(adapter), "CrossMatchingAdapter");
 
         // Add RevNegRiskAdapter as owner of WrappedCollateral so it can mint tokens
@@ -234,7 +234,6 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
             quantity: quantity,
             expiration: 0,
             nonce: 0,
-            feeRateBps: 0,
             questionId: questionIdParam,
             intent: Intent(intent),
             signatureType: SignatureType.EOA,
@@ -251,7 +250,6 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
             quantity: order.quantity,
             expiration: order.expiration,
             nonce: order.nonce,
-            feeRateBps: order.feeRateBps,
             questionId: order.questionId,
             intent: Intent(uint8(order.intent)),
             signatureType: SignatureType(uint8(order.signatureType)),
@@ -269,6 +267,18 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         });
     }
     
+    /// @dev Zero maker fees for every maker group (one per fill)
+    function _zeroFees(ICrossMatchingAdapter.MakerOrder[] memory groups)
+        internal
+        pure
+        returns (ICrossMatchingAdapter.MakerOrder[] memory)
+    {
+        for (uint256 i = 0; i < groups.length; i++) {
+            groups[i].makerFeeAmounts = new uint256[](groups[i].makerFillAmounts.length);
+        }
+        return groups;
+    }
+
     function _signMessage(uint256 pk, bytes32 message) internal pure returns (bytes memory sig) {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, message);
         sig = abi.encodePacked(r, s, v);
@@ -291,7 +301,6 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
             quantity: order.order.quantity,
             expiration: order.order.expiration,
             nonce: order.order.nonce,
-            feeRateBps: order.order.feeRateBps,
             questionId: order.order.questionId,
             intent: Intent(uint8(order.order.intent)),
             signatureType: SignatureType(uint8(order.order.signatureType)),
@@ -465,7 +474,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         _expectOrdersMatchedEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         // Verify results using helper function to reduce stack depth
         VerificationParams memory params = VerificationParams({
@@ -550,7 +559,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         vm.expectRevert(bytes("Insufficient balance"));
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         console.log("Extreme price distribution test passed!");
     }
@@ -659,7 +668,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         _expectOrdersMatchedEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         // Verify results using helper function to reduce stack depth
         _verifyCrossMatchSellersResults(
@@ -738,7 +747,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         vm.expectRevert(bytes("SafeMath: subtraction overflow"));
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         console.log("Cross match sellers test passed!");
     }
@@ -812,7 +821,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         // prices that sum to 1.1 (greater than 1.0) should revert
         vm.expectRevert(bytes("InvalidCombinedPrice()"));
         // Execute hybrid match orders - should revert with invalid prices
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         console.log("Cross match sellers invalid price test passed!");
     }
@@ -914,7 +923,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         vm.expectRevert(bytes("InvalidIntent()"));
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         console.log("Cross match sellers invalid tokens test passed!");
     }   
@@ -1016,7 +1025,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         vm.expectRevert(bytes("InvalidSignature()"));
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         console.log("Cross match sellers test passed!");
     }
@@ -1117,7 +1126,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         }
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         // order2
         ICrossMatchingAdapter.MakerOrder[] memory makerOrder2 = new ICrossMatchingAdapter.MakerOrder[](1);
@@ -1139,7 +1148,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         makerOrder2[0].orderType = ICrossMatchingAdapter.OrderType.CROSS_MATCH;
 
         vm.expectRevert(bytes("OrderFilledOrCancelled()"));
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrder2, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrder2), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         
         console.log("Cross match sellers test passed!");
@@ -1198,7 +1207,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         _expectOrdersMatchedEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         // Verify results using helper function to reduce stack depth
         _verifyCrossMatchRefundResults(
@@ -1269,7 +1278,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         _expectOrdersMatchedEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         // Verify results using helper function to reduce stack depth
         _verifyCrossMatchMixedLongResults(
@@ -1323,7 +1332,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         // Execute hybrid match orders
         vm.expectRevert(bytes("InvalidIntent()"));
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
     }
 
     function testHybridMatchCrossOrdersMixedLongResolvedQuestion() public {
@@ -1388,7 +1397,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         _expectOrdersMatchedEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
 
         // Verify results using helper function to reduce stack depth
         _verifyCrossMatchMixedLongResults(
@@ -1442,7 +1451,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         // Execute hybrid match orders
         vm.expectRevert(abi.encodeWithSelector(ICrossMatchingAdapter.MissingUnresolvedQuestion.selector, questionIds[3]));
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         console.log("Mixed Long cross match test failed!");
     }
@@ -1926,7 +1935,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         initialYES[2] = ctf.balanceOf(user3, yesPositionIds[2]); // maker YES2
         
         // Execute hybrid match orders
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         // Verify results
         console.log("=== Verifying Price Improvement for SHORT Order ===");
@@ -2108,7 +2117,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         uint256 takerInitialNO = ctf.balanceOf(user1, noPositionIds[0]);
         
         // Execute
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         // Verify taker received price improvement
         uint256 takerFinalUSDC = usdc.balanceOf(user1);
@@ -2212,7 +2221,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         uint256 takerInitialUSDC = usdc.balanceOf(user1);
         
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         uint256 takerUSDCReceived = usdc.balanceOf(user1) - takerInitialUSDC;
         
@@ -2319,7 +2328,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         uint256 takerInitialYES = ctf.balanceOf(user1, yesPositionIds[0]);
         
         // Execute
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         // Verify taker received price improvement
         uint256 takerFinalUSDC = usdc.balanceOf(user1);
@@ -2428,7 +2437,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         uint256 takerInitialUSDC = usdc.balanceOf(user1);
         
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
         
         uint256 takerUSDCReceived = usdc.balanceOf(user1) - takerInitialUSDC;
         
@@ -2486,7 +2495,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         );
 
         vm.expectRevert(ICrossMatchingAdapter.FillAmountMismatch.selector);
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
     }
 
     /// @notice Short cross-match: a SELL maker is signalled with half of the
@@ -2543,7 +2552,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         _mintTokensToUser(user5, yesPositionIds[3], 5e6);
 
         vm.expectRevert(ICrossMatchingAdapter.FillAmountMismatch.selector);
-        adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmount, 0);
+        adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
     }
 }
 

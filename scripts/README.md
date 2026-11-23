@@ -58,7 +58,7 @@ The script includes automatic verification of the deployed contract by checking 
 ### Deploy with custom parameters
 
 ```bash
-forge script scripts/DeployNegRiskCtfExchange.s.sol:DeployNegRiskCtfExchange --sig "deploy(address,address,address,address,address)" <COLLATERAL_ADDRESS> <CTF_ADDRESS> <NEGRISK_ADAPTER_ADDRESS> <PROXY_FACTORY_ADDRESS> <SAFE_FACTORY_ADDRESS> --rpc-url <RPC_URL> --broadcast
+forge script scripts/DeployNegRiskCtfExchange.s.sol:DeployNegRiskCtfExchange --sig "deploy(address,address,address,address,address,address)" <COLLATERAL_ADDRESS> <CTF_ADDRESS> <NEGRISK_ADAPTER_ADDRESS> <PROXY_FACTORY_ADDRESS> <SAFE_FACTORY_ADDRESS> <FEE_RECEIVER_ADDRESS> --rpc-url <RPC_URL> --broadcast
 ```
 
 ### Deploy for specific chains using addresses.json
@@ -77,7 +77,7 @@ forge script scripts/DeployNegRiskCtfExchange.s.sol:DeployNegRiskCtfExchange --s
 ### Deploy and save address to addresses.json
 
 ```bash
-forge script scripts/DeployNegRiskCtfExchange.s.sol:DeployNegRiskCtfExchange --sig "deployAndSave(address,address,address,address,address,uint256)" <COLLATERAL_ADDRESS> <CTF_ADDRESS> <NEGRISK_ADAPTER_ADDRESS> <PROXY_FACTORY_ADDRESS> <SAFE_FACTORY_ADDRESS> <CHAIN_ID> --rpc-url <RPC_URL> --broadcast
+forge script scripts/DeployNegRiskCtfExchange.s.sol:DeployNegRiskCtfExchange --sig "deployAndSave(address,address,address,address,address,address,uint256)" <COLLATERAL_ADDRESS> <CTF_ADDRESS> <NEGRISK_ADAPTER_ADDRESS> <PROXY_FACTORY_ADDRESS> <SAFE_FACTORY_ADDRESS> <FEE_RECEIVER_ADDRESS> <CHAIN_ID> --rpc-url <RPC_URL> --broadcast
 ```
 
 ## NegRiskCtfExchange Constructor Parameters
@@ -89,15 +89,16 @@ The NegRiskCtfExchange constructor requires:
 - `_negRiskAdapter`: The NegRiskAdapter contract address
 - `_proxyFactory`: The PRED proxy factory address
 - `_safeFactory`: The Gnosis Safe factory address
+- `_feeReceiver`: The address that receives every fee the exchange charges (never zero; use the same fee Safe as the CTFExchange and the CrossMatchingAdapter)
 
 ## NegRiskCtfExchange Available Functions
 
-- `deploy(address,address,address,address,address)`: Deploy with custom parameters
-- `deployForChain(uint256)`: Deploy using addresses from addresses.json for a specific chain
+- `deploy(address,address,address,address,address,address)`: Deploy with custom parameters
+- `deployForChain(uint256)`: Deploy using addresses from addresses.json for a specific chain; the fee receiver comes from the `FEE_RECEIVER` environment variable
 - `deployMumbai()`: Deploy for Polygon Mumbai testnet (chain ID: 80001)
 - `deployPolygon()`: Deploy for Polygon mainnet (chain ID: 137)
-- `deployAndSave(address,address,address,address,address,uint256)`: Deploy and save address to addresses.json
-- `deployWithHardcodedFactories(address,address,address,uint256)`: Deploy with placeholder factory addresses (for testing)
+- `deployAndSave(address,address,address,address,address,address,uint256)`: Deploy and save address to addresses.json
+- `deployWithHardcodedFactories(address,address,address,address,uint256)`: Deploy with placeholder factory addresses (for testing)
 
 ## Factory Addresses
 

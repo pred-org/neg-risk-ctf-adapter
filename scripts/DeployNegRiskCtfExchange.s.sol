@@ -15,13 +15,15 @@ contract DeployNegRiskCtfExchange is Script {
     /// @param _negRiskAdapter The NegRiskAdapter contract address
     /// @param _proxyFactory The proxy factory address
     /// @param _safeFactory The Gnosis Safe factory address
+    /// @param _feeReceiver The address that receives every fee the exchange charges
     /// @return exchange The deployed NegRiskCtfExchange address
     function deploy(
         address _collateral,
         address _ctf,
         address _negRiskAdapter,
         address _proxyFactory,
-        address _safeFactory
+        address _safeFactory,
+        address _feeReceiver
     ) public returns (address exchange) {
         // Validate inputs
         require(_collateral != address(0), "Invalid collateral address");
@@ -29,6 +31,7 @@ contract DeployNegRiskCtfExchange is Script {
         require(_negRiskAdapter != address(0), "Invalid NegRiskAdapter address");
         require(_proxyFactory != address(0), "Invalid proxy factory address");
         require(_safeFactory != address(0), "Invalid safe factory address");
+        require(_feeReceiver != address(0), "Invalid fee receiver address");
 
         console.log("Deploying NegRiskCtfExchange...");
         console.log("Collateral address:", _collateral);
@@ -36,6 +39,7 @@ contract DeployNegRiskCtfExchange is Script {
         console.log("NegRiskAdapter address:", _negRiskAdapter);
         console.log("Proxy factory address:", _proxyFactory);
         console.log("Safe factory address:", _safeFactory);
+        console.log("Fee receiver address:", _feeReceiver);
 
         vm.startBroadcast();
         
@@ -45,7 +49,8 @@ contract DeployNegRiskCtfExchange is Script {
             _ctf,
             _negRiskAdapter,
             _proxyFactory,
-            _safeFactory
+            _safeFactory,
+            _feeReceiver
         ));
         
         vm.stopBroadcast();
@@ -58,11 +63,13 @@ contract DeployNegRiskCtfExchange is Script {
         // require(address(exchangeContract.ctf()) == _ctf, "CTF not set correctly");
         require(exchangeContract.getProxyFactory() == _proxyFactory, "Proxy factory not set correctly");
         require(exchangeContract.getSafeFactory() == _safeFactory, "Safe factory not set correctly");
+        require(exchangeContract.getFeeReceiver() == _feeReceiver, "Fee receiver not set correctly");
 
         console.log("Deployment verification successful!");
     }
 
-    /// @notice Deploy with addresses from addresses.json for a specific chain
+    /// @notice Deploy with addresses from addresses.json for a specific chain; the fee receiver comes from the
+    /// FEE_RECEIVER environment variable
     /// @param chainId The chain ID to deploy on
     function deployForChain(uint256 chainId) public returns (address exchange) {
         // Load addresses from addresses.json
@@ -77,9 +84,10 @@ contract DeployNegRiskCtfExchange is Script {
         address adapter = vm.parseJsonAddress(addressesJson, string(abi.encodePacked(".", chainKey, ".negRiskAdapter")));
         address proxyFactory = vm.parseJsonAddress(addressesJson, string(abi.encodePacked(".", chainKey, ".proxyFactory")));
         address safeFactory = vm.parseJsonAddress(addressesJson, string(abi.encodePacked(".", chainKey, ".safeFactory")));
+        address feeReceiver = vm.envAddress("FEE_RECEIVER");
         
         console.log("Deploying for chain ID:", chainId);
-        return deploy(usdc, ctf, adapter, proxyFactory, safeFactory);
+        return deploy(usdc, ctf, adapter, proxyFactory, safeFactory, feeReceiver);
     }
 
     /// @notice Deploy for Polygon Mumbai testnet
@@ -103,6 +111,7 @@ contract DeployNegRiskCtfExchange is Script {
     /// @param _negRiskAdapter The NegRiskAdapter contract address
     /// @param _proxyFactory The proxy factory address
     /// @param _safeFactory The safe factory address
+    /// @param _feeReceiver The fee receiver address
     /// @param chainId The chain ID to save the address for
     function deployAndSave(
         address _collateral,
@@ -110,9 +119,10 @@ contract DeployNegRiskCtfExchange is Script {
         address _negRiskAdapter,
         address _proxyFactory,
         address _safeFactory,
+        address _feeReceiver,
         uint256 chainId
     ) public returns (address exchange) {
-        exchange = deploy(_collateral, _ctf, _negRiskAdapter, _proxyFactory, _safeFactory);
+        exchange = deploy(_collateral, _ctf, _negRiskAdapter, _proxyFactory, _safeFactory, _feeReceiver);
         
         // Save the deployed address to addresses.json
         string memory addressesPath = "./addresses.json";
@@ -135,6 +145,7 @@ contract DeployNegRiskCtfExchange is Script {
         address _collateral,
         address _ctf,
         address _negRiskAdapter,
+        address _feeReceiver,
         uint256 chainId
     ) public returns (address exchange) {
         // TODO: Replace these with actual factory addresses
@@ -144,6 +155,6 @@ contract DeployNegRiskCtfExchange is Script {
         console.log("WARNING: Using placeholder factory addresses!");
         console.log("Please update the script with actual factory addresses before deployment.");
         
-        return deployAndSave(_collateral, _ctf, _negRiskAdapter, proxyFactory, safeFactory, chainId);
+        return deployAndSave(_collateral, _ctf, _negRiskAdapter, proxyFactory, safeFactory, _feeReceiver, chainId);
     }
 }

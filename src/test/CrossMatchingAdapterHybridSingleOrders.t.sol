@@ -81,7 +81,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
         vm.label(address(negRiskOperator), "NegRiskOperator");        vm.label(address(negRiskAdapter), "NegRiskAdapter");
 
         // Deploy real CTFExchange contract
-        ctfExchange = new CTFExchange(address(usdc), address(negRiskAdapter), address(0), address(0));
+        ctfExchange = new CTFExchange(address(usdc), address(negRiskAdapter), address(0), address(0), makeAddr("feeReceiver"));
         vm.label(address(ctfExchange), "CTFExchange");
 
         // Deploy RevNegRiskAdapter
@@ -102,7 +102,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
         vm.stopPrank();
 
         // Deploy CrossMatchingAdapter
-        adapter = new CrossMatchingAdapter(negRiskOperator, ICTFExchange(address(ctfExchange)), IRevNegRiskAdapter(address(revNegRiskAdapter)));
+        adapter = new CrossMatchingAdapter(negRiskOperator, ICTFExchange(address(ctfExchange)), IRevNegRiskAdapter(address(revNegRiskAdapter)), makeAddr("feeReceiver"));
         vm.label(address(adapter), "CrossMatchingAdapter");
 
         // Setup vault with USDC and approve adapter
@@ -216,7 +216,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
             quantity: quantity,
             expiration: 0,
             nonce: 0,
-            feeRateBps: 0,
             questionId: questionIdParam,
             intent: Intent(intent),
             signatureType: SignatureType.EOA,
@@ -233,7 +232,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
             quantity: order.quantity,
             expiration: order.expiration,
             nonce: order.nonce,
-            feeRateBps: order.feeRateBps,
             questionId: order.questionId,
             intent: Intent(uint8(order.intent)),
             signatureType: SignatureType(uint8(order.signatureType)),
@@ -251,6 +249,18 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
         });
     }
     
+    /// @dev Zero maker fees for every maker group (one per fill)
+    function _zeroFees(ICrossMatchingAdapter.MakerOrder[] memory groups)
+        internal
+        pure
+        returns (ICrossMatchingAdapter.MakerOrder[] memory)
+    {
+        for (uint256 i = 0; i < groups.length; i++) {
+            groups[i].makerFeeAmounts = new uint256[](groups[i].makerFillAmounts.length);
+        }
+        return groups;
+    }
+
     function _signMessage(uint256 pk, bytes32 message) internal pure returns (bytes memory sig) {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, message);
         sig = abi.encodePacked(r, s, v);
@@ -316,7 +326,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       uint256 initialUser2NO = ctf.balanceOf(user2, noPositionId);
 
       // Execute hybrid match orders (1 single order)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
 
       // Verify token balances after execution
       console.log("=== Verifying Token Balances After Hybrid Match ===");
@@ -336,13 +346,13 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       
       // User1 should have received USDC for selling YES tokens
       // For SELL order: receives takerAmount (0.45e6) USDC minus fees
-      // Since feeRateBps is 0, receives full takerAmount
+      // No fee is charged, so receives full takerAmount
       assertEq(usdc.balanceOf(user1), initialUser1USDC + makerOrders[0].orders[0].takerAmount, "User1 should receive USDC for selling YES tokens");
       console.log("User1 USDC: %s", usdc.balanceOf(user1));
       
       // User2 should have received USDC for selling NO tokens
       // For SELL order: receives takerAmount (0.55e6) USDC minus fees
-      // Since feeRateBps is 0, receives full takerAmount
+      // No fee is charged, so receives full takerAmount
       assertEq(usdc.balanceOf(user2), initialUser2USDC + takerOrder.takerAmount, "User2 should receive USDC for selling NO tokens");
       console.log("User2 USDC: %s", usdc.balanceOf(user2));
       
@@ -396,7 +406,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
 
       vm.expectRevert(bytes("InvalidIntent()"));
       // Execute hybrid match orders (1 single order)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
     }
 
     function testSingleOrdersMergeOnePriceMismatchTest() public {
@@ -441,7 +451,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
 
       vm.expectRevert(abi.encodeWithSelector(ITradingEE.NotCrossing.selector));
       // Execute hybrid match orders (1 single order)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
 
       console.log("Single orders merge one price mismatch test passed!");
     }
@@ -485,7 +495,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       uint256 initialUser2NO = ctf.balanceOf(user2, noPositionId);
 
       // Execute hybrid match orders (1 single order)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
 
       // Verify token balances after execution
       console.log("=== Verifying Token Balances After Hybrid Match ===");
@@ -554,7 +564,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
 
       // Execute hybrid match orders (1 single order)
       vm.expectRevert(bytes("MakingGtRemaining()"));
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
 
       console.log("Single orders complementary one fill amount mismatch test passed!");
     }
@@ -595,7 +605,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       uint256 initialUser2USDC = usdc.balanceOf(user2);
 
       // Execute hybrid match orders (1 single order)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
 
       // Verify token balances after execution
       console.log("=== Verifying Token Balances After Hybrid Match ===");
@@ -666,7 +676,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
 
       vm.expectRevert(bytes("TRANSFER_FROM_FAILED"));
       // Execute hybrid match orders (1 single order)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 1);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 1);
         
       console.log("Single orders mint one test passed!");
     }
@@ -741,7 +751,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
           console2.log("    Order.nonce:", makerOrders[i].orders[j].order.nonce);
           console2.log("    Order.questionId:", uint256(makerOrders[i].orders[j].order.questionId));
           console2.log("    Order.intent:", uint8(makerOrders[i].orders[j].order.intent));
-          console2.log("    Order.feeRateBps:", makerOrders[i].orders[j].order.feeRateBps);
           console2.log("    Order.signatureType:", uint8(makerOrders[i].orders[j].order.signatureType));
           console2.log("    Order.signature.length:", makerOrders[i].orders[j].order.signature.length);
         }
@@ -773,7 +782,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       }
 
       // Execute hybrid match orders (3 single orders)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 3);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 3);
 
       // Verify token balances after execution
       console.log("=== Verifying Token Balances After Hybrid Match ===");
@@ -799,7 +808,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       for (uint256 i = 0; i < 3; i++) {
         address maker = vm.addr(1000 + i);
         // For SELL order: receives takerAmount (0.45e6) USDC minus fees
-        // Since feeRateBps is 0, receives full takerAmount
+        // No fee is charged, so receives full takerAmount
         assertEq(usdc.balanceOf(maker), initialMakerUSDC[i] + makerOrders[i].orders[0].takerAmount, 
           string(abi.encodePacked("Maker ", vm.toString(i), " should receive USDC for selling YES tokens")));
         console.log("Maker %s USDC: %s", i, usdc.balanceOf(maker));
@@ -807,7 +816,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       
       // User2 should have received USDC for selling NO tokens
       // For SELL order: receives takerAmount (1.65e6) USDC minus fees
-      // Since feeRateBps is 0, receives full takerAmount
+      // No fee is charged, so receives full takerAmount
       assertEq(usdc.balanceOf(user2), initialUser2USDC + takerOrder.takerAmount, "User2 should receive USDC for selling NO tokens");
       console.log("User2 USDC: %s", usdc.balanceOf(user2));
       
@@ -887,7 +896,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
           console2.log("    Order.nonce:", makerOrders[i].orders[j].order.nonce);
           console2.log("    Order.questionId:", uint256(makerOrders[i].orders[j].order.questionId));
           console2.log("    Order.intent:", uint8(makerOrders[i].orders[j].order.intent));
-          console2.log("    Order.feeRateBps:", makerOrders[i].orders[j].order.feeRateBps);
           console2.log("    Order.signatureType:", uint8(makerOrders[i].orders[j].order.signatureType));
           console2.log("    Order.signature.length:", makerOrders[i].orders[j].order.signature.length);
         }
@@ -917,7 +925,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       }
 
       // Execute hybrid match orders (3 single orders)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 3);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 3);
 
       // Verify token balances after execution
       console.log("=== Verifying Token Balances After Hybrid Match ===");
@@ -950,7 +958,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       
       // User2 should have received USDC for selling NO tokens
       // For SELL order: receives takerAmount (1.65e6) USDC minus fees
-      // Since feeRateBps is 0, receives full takerAmount
+      // No fee is charged, so receives full takerAmount
       assertEq(usdc.balanceOf(user2), initialUser2USDC + takerOrder.takerAmount, "User2 should receive USDC for selling NO tokens");
       console.log("User2 USDC: %s", usdc.balanceOf(user2));
       
@@ -1034,7 +1042,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
           console2.log("    Order.nonce:", makerOrders[i].orders[j].order.nonce);
           console2.log("    Order.questionId:", uint256(makerOrders[i].orders[j].order.questionId));
           console2.log("    Order.intent:", uint8(makerOrders[i].orders[j].order.intent));
-          console2.log("    Order.feeRateBps:", makerOrders[i].orders[j].order.feeRateBps);
           console2.log("    Order.signatureType:", uint8(makerOrders[i].orders[j].order.signatureType));
           console2.log("    Order.signature.length:", makerOrders[i].orders[j].order.signature.length);
         }
@@ -1063,7 +1070,7 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
       }
 
       // Execute hybrid match orders (3 single orders)
-      adapter.hybridMatchOrders(marketId, takerOrder, makerOrders, takerFillAmounts, 3);
+      adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmounts, new uint256[](takerFillAmounts.length), 3);
 
       // Verify token balances after execution
       console.log("=== Verifying Token Balances After Hybrid Match ===");

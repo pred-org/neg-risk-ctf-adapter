@@ -18,17 +18,23 @@ contract DeployCrossMatchingAdapter is Script {
     /// @param _negOperator The NegRiskOperator contract address
     /// @param _ctfExchange The CTFExchange contract address (NegRiskCtfExchange)
     /// @param _revNeg The RevNegRiskAdapter contract address
+    /// @param _feeReceiver The address that receives every fee the adapter charges
     /// @return adapter The deployed CrossMatchingAdapter address
-    function deploy(address _negOperator, address _ctfExchange, address _revNeg) public returns (address adapter) {
+    function deploy(address _negOperator, address _ctfExchange, address _revNeg, address _feeReceiver)
+        public
+        returns (address adapter)
+    {
         // Validate inputs
         require(_negOperator != address(0), "Invalid NegRiskOperator address");
         require(_ctfExchange != address(0), "Invalid CTFExchange address");
         require(_revNeg != address(0), "Invalid RevNegRiskAdapter address");
+        require(_feeReceiver != address(0), "Invalid fee receiver address");
 
         console.log("Deploying CrossMatchingAdapter...");
         console.log("NegRiskOperator address:", _negOperator);
         console.log("CTFExchange address:", _ctfExchange);
         console.log("RevNegRiskAdapter address:", _revNeg);
+        console.log("Fee receiver address:", _feeReceiver);
 
         vm.startBroadcast();
         
@@ -36,7 +42,8 @@ contract DeployCrossMatchingAdapter is Script {
         adapter = address(new CrossMatchingAdapter(
             NegRiskOperator(_negOperator),
             ICTFExchange(_ctfExchange),
-            IRevNegRiskAdapter(_revNeg)
+            IRevNegRiskAdapter(_revNeg),
+            _feeReceiver
         ));
         
         vm.stopBroadcast();
@@ -48,11 +55,13 @@ contract DeployCrossMatchingAdapter is Script {
         require(address(adapterContract.negOperator()) == _negOperator, "NegRiskOperator not set correctly");
         require(address(adapterContract.ctfExchange()) == _ctfExchange, "CTFExchange not set correctly");
         require(address(adapterContract.revNeg()) == _revNeg, "RevNegRiskAdapter not set correctly");
+        require(adapterContract.getFeeReceiver() == _feeReceiver, "Fee receiver not set correctly");
 
         console.log("Deployment verification successful!");
     }
 
-    /// @notice Deploy with addresses from addresses.json for a specific chain
+    /// @notice Deploy with addresses from addresses.json for a specific chain; the fee receiver comes from the
+    /// FEE_RECEIVER environment variable
     /// @param chainId The chain ID to deploy on
     function deployForChain(uint256 chainId) public returns (address adapter) {
         // Load addresses from addresses.json
@@ -65,9 +74,10 @@ contract DeployCrossMatchingAdapter is Script {
         address negRiskOperator = vm.parseJsonAddress(addressesJson, string(abi.encodePacked(".", chainKey, ".negRiskOperator")));
         address negRiskCtfExchange = vm.parseJsonAddress(addressesJson, string(abi.encodePacked(".", chainKey, ".negRiskCtfExchange")));
         address revNegRiskAdapter = vm.parseJsonAddress(addressesJson, string(abi.encodePacked(".", chainKey, ".revNegRiskAdapter")));
+        address feeReceiver = vm.envAddress("FEE_RECEIVER");
         
         console.log("Deploying for chain ID:", chainId);
-        return deploy(negRiskOperator, negRiskCtfExchange, revNegRiskAdapter);
+        return deploy(negRiskOperator, negRiskCtfExchange, revNegRiskAdapter, feeReceiver);
     }
 
     /// @notice Deploy for Polygon Mumbai testnet
@@ -89,14 +99,16 @@ contract DeployCrossMatchingAdapter is Script {
     /// @param _negOperator The NegRiskOperator contract address
     /// @param _ctfExchange The CTFExchange contract address
     /// @param _revNeg The RevNegRiskAdapter contract address
+    /// @param _feeReceiver The fee receiver address
     /// @param chainId The chain ID to save the address for
     function deployAndSave(
         address _negOperator,
         address _ctfExchange,
         address _revNeg,
+        address _feeReceiver,
         uint256 chainId
     ) public returns (address adapter) {
-        adapter = deploy(_negOperator, _ctfExchange, _revNeg);
+        adapter = deploy(_negOperator, _ctfExchange, _revNeg, _feeReceiver);
         
         // Save the deployed address to addresses.json
         string memory addressesPath = "./addresses.json";

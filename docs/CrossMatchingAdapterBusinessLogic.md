@@ -10,6 +10,7 @@ The `CrossMatchingAdapter` is a smart contract that enables cross-matching of mu
 - **Self-Financing**: The adapter ensures that all WCOL minted is eventually burned, maintaining balance
 - **Pivot Question**: One question used as the starting point for splitting positions to create YES/NO tokens
 - **WCOL (Wrapped Collateral)**: Wrapped USDC used as collateral in the Conditional Tokens Framework (CTF)
+- **Fees**: The operator sets a USDC fee for each fill. The exchange's maximum rate caps it, and it is paid to the adapter's fee receiver: by buyers on top of their cash, by sellers out of their proceeds. Fees are never taken in YES/NO tokens or WCOL
 
 ### Order Types
 
@@ -37,6 +38,7 @@ The constructor establishes the contract's immutable dependencies and configures
 - `negOperator_` (NegRiskOperator): The NegRisk operator contract
 - `ctfExchange_` (ICTFExchange): CTF exchange contract address
 - `revNeg_` (IRevNegRiskAdapter): Reverse NegRisk adapter contract
+- `feeReceiver_` (address): Receives every fee the adapter charges. Must not be zero (`InvalidFeeReceiver`); an admin can change it with `setFeeReceiver`
 
 **Outputs:**
 None (constructor)
@@ -50,101 +52,102 @@ None (constructor)
 
 ---
 
-## Public Functions
+## Entry Point and Cross-Match Functions
 
 ### Function: `hybridMatchOrders`
 
 **Functionality:**
-Main entry point that processes a mix of single orders (handled by the CTF exchange) and cross-match orders (handled internally). Routes orders to the appropriate matching mechanism based on their type.
+The adapter's only entry point that moves assets (operator-only, `notPaused`, `nonReentrant`). It processes a mix of single orders (settled by the CTF exchange) and cross-match groups (settled by the adapter), and charges the fee the operator sets for each fill.
 
 **Why Required:**
-This function provides flexibility to handle both simple single-order matches and complex cross-matching scenarios in a single transaction. It optimizes gas usage by batching single orders together while handling complex cross-matches separately.
+Handles simple single-order matches and complex cross-matching in one transaction. Single orders are batched into one exchange call; each cross-match group is settled on its own.
 
 **Inputs:**
 
 - `marketId` (bytes32): The market identifier
 - `takerOrder` (ICTFExchange.OrderIntent): The taker's order intent
-- `makerOrders` (MakerOrder[]): Array of maker orders with their types (SINGLE or CROSS_MATCH)
-- `takerFillAmounts` (uint256[]): Array of fill amounts for each maker order pair
-- `singleOrderCount` (uint8): Number of single orders to batch process
+- `makerOrders` (MakerOrder[]): Maker groups. Each has `orders`, `orderType` (SINGLE or CROSS_MATCH), `makerFillAmounts` and `makerFeeAmounts` (one fill and one USDC fee per order)
+- `takerFillAmounts` (uint256[]): The taker's fill amount for each group
+- `takerFeeAmounts` (uint256[]): The taker's USDC fee for each group
+- `singleOrderCount` (uint8): Number of SINGLE groups
 
 **Outputs:**
 None (external function)
 
 **Key Operations:**
 
-1. Separates single orders from cross-match orders
-2. For cross-match orders, routes to `crossMatchLongOrders` or `crossMatchShortOrders` based on intent
-3. Batches all single orders together and calls `ctfExchange.matchOrders`
+- Reverts `MakerFillLengthMismatch` if `takerFillAmounts` doesn't have one entry per group, and `MismatchedArrayLengths` if `takerFeeAmounts` doesn't, or if a group's `makerFillAmounts` or `makerFeeAmounts` doesn't have exactly one entry per order
+- SINGLE groups (exactly one order, else `InvalidSingleOrderShape`) are batched into one `ctfExchange.matchOrders` call with their maker fees and the sum of their taker fees. The exchange validates those fees and pays them to its own fee receiver
+- CROSS_MATCH groups go to `crossMatchLongOrders` or `crossMatchShortOrders` (by the taker's intent) with that group's taker fill and fee
+- Reverts `SingleOrderCountMismatch` if `singleOrderCount` is wrong
 
 ---
 
 ### Function: `crossMatchLongOrders`
 
 **Functionality:**
-Handles cross-matching for LONG intent orders across multiple questions. Supports scenarios where some questions may be resolved while others are unresolved. Uses the taker's question as the pivot for splitting positions.
+Settles one CROSS_MATCH group for LONG intent orders (buy YES / sell NO) across the market's questions. Supports markets where some questions are resolved. Uses the taker's question as the pivot for splitting positions.
 
 **Why Required:**
-LONG intent orders represent the primary use case where users buy YES tokens or sell NO tokens. This function enables efficient cross-matching across multiple questions, allowing users to trade on multiple outcomes simultaneously. The pivot-based approach ensures the mechanism works even when some questions are resolved.
+Lets users trade several outcomes of one market against each other in a single settlement, with each party paying or receiving the price it signed and its own USDC fee.
 
 **Inputs:**
 
 - `marketId` (bytes32): The market identifier
 - `takerOrder` (ICTFExchange.OrderIntent): The taker's order intent
-- `multiOrderMaker` (ICTFExchange.OrderIntent[]): Array of maker orders for cross-matching
-- `takerFillAmount` (uint256): Fill amount for the taker order
-- `makerFillAmounts` (uint256[]): Array of fill amounts for each maker order
+- `makerGroup` (MakerOrder): The group's maker orders, fills and fees
+- `takerFillAmount` (uint256): The taker's fill for this group
+- `takerFeeAmount` (uint256): The taker's USDC fee for this group
 
 **Outputs:**
-None (public function)
+None (internal function: reachable only through `hybridMatchOrders`, so it always runs under its `nonReentrant`)
 
 **Key Operations:**
 
-1. Validates all orders using `ctfExchange.performOrderChecks`
-2. Parses all orders and validates combined price equals 1
-3. Executes cross-matching logic via `_executeLongCrossMatch`
-4. Refunds leftover tokens to the taker
+1. Validates the taker order with `ctfExchange.performOrderChecks(order, fill, 0)` and each maker order with `performOrderChecks(order, fill, makerFee)`. The exchange caps each maker's fee on that order's own amounts
+2. Requires every maker leg to settle exactly the fill (`FillAmountMismatch`) and the combined YES price to be at least 1 (`InvalidCombinedPrice`)
+3. Caps the taker's fee with `_validateTakerFee`
+4. Executes the match via `_executeLongCrossMatch`
+5. Clears the adapter via `_refundLeftoverTokens`
 
 **Validation:**
 
-- Ensures all unresolved questions are present in orders via `allUnresolvedQuestionsPresent` modifier
-- Validates combined price of all orders equals 1 (required for self-financing)
-- Reverts if fill amount is zero
+- All unresolved questions must be present (`allUnresolvedQuestionsPresent`)
+- Reverts if the fill amount is zero
 
 ---
 
 ### Function: `crossMatchShortOrders`
 
 **Functionality:**
-Handles cross-matching for SHORT intent orders across multiple questions. In SHORT orders, users buy NO tokens or sell YES tokens. This function processes the reverse flow compared to LONG orders.
+Settles one CROSS_MATCH group for SHORT intent orders (buy NO / sell YES) across the market's questions. Supports markets where some questions are resolved. Splits every question's position and merges the YES set back into USDC.
 
 **Why Required:**
-SHORT intent orders provide users with the ability to take opposite positions (buying NO instead of YES, selling YES instead of NO). This function enables cross-matching for these reverse scenarios, expanding the trading capabilities of the adapter.
+Lets users trade several outcomes of one market against each other in a single settlement, with each party paying or receiving the price it signed and its own USDC fee.
 
 **Inputs:**
 
 - `marketId` (bytes32): The market identifier
 - `takerOrder` (ICTFExchange.OrderIntent): The taker's order intent
-- `multiOrderMaker` (ICTFExchange.OrderIntent[]): Array of maker orders for cross-matching
-- `takerFillAmount` (uint256): Fill amount for the taker order
-- `makerFillAmounts` (uint256[]): Array of fill amounts for each maker order
+- `makerGroup` (MakerOrder): The group's maker orders, fills and fees
+- `takerFillAmount` (uint256): The taker's fill for this group
+- `takerFeeAmount` (uint256): The taker's USDC fee for this group
 
 **Outputs:**
-None (public function)
+None (internal function: reachable only through `hybridMatchOrders`, so it always runs under its `nonReentrant`)
 
 **Key Operations:**
 
-1. Validates all orders using `ctfExchange.performOrderChecks`
-2. Parses all orders and calculates total sell USDC needed
-3. Validates combined price equals 1
-4. Executes short cross-matching via `_executeShortCrossMatch`
-5. Refunds leftover tokens to the taker
+1. Validates the taker order with `ctfExchange.performOrderChecks(order, fill, 0)` and each maker order with `performOrderChecks(order, fill, makerFee)`. The exchange caps each maker's fee on that order's own amounts
+2. Requires every maker leg to settle exactly the fill (`FillAmountMismatch`) and the combined YES price to be at most 1 (`InvalidCombinedPrice`)
+3. Caps the taker's fee with `_validateTakerFee`
+4. Executes the match via `_executeShortCrossMatch`
+5. Clears the adapter via `_refundLeftoverTokens`
 
 **Validation:**
 
-- Ensures all unresolved questions are present in orders
-- Validates combined price of all orders equals 1
-- Reverts if fill amount is zero
+- All unresolved questions must be present (`allUnresolvedQuestionsPresent`)
+- Reverts if the fill amount is zero
 
 ---
 
@@ -180,6 +183,25 @@ None
 
 - `address`: The address of the ConditionalTokens contract
 
+
+---
+
+### Function: `getFeeReceiver` / `setFeeReceiver`
+
+**Functionality:**
+Read, and (admin only) change, the address that receives every fee the adapter charges. `setFeeReceiver` rejects the zero address (`InvalidFeeReceiver`) and emits `FeeReceiverUpdated`.
+
+**Why Required:**
+Fees go to one configurable address (a multisig Safe at deployment, the same one as the exchanges' fee receivers) instead of the NegRiskAdapter vault.
+
+**Inputs:**
+
+- `receiver` (address): The new fee receiver (setter only)
+
+**Outputs:**
+
+- `address`: The current fee receiver (getter only)
+
 ---
 
 ## Internal Functions
@@ -214,7 +236,7 @@ None (internal function)
 2. Mints additional WCOL if needed for sell orders
 3. Splits pivot position (taker's question) to create YES + NO tokens
 4. Converts NO tokens from pivot to YES tokens for other questions
-5. Distributes YES tokens to buyers (with fee collection)
+5. Distributes YES tokens to buyers (their fees were already paid in USDC)
 6. Processes sell orders by merging NO tokens with YES tokens
 7. Burns excess WCOL to maintain self-financing
 
@@ -251,27 +273,27 @@ None (internal function)
 
 ---
 
-### Function: `_collectBuyerUSDC`
+### Function: `_collectAllFunds`
 
 **Functionality:**
-Collects USDC from all buyers and wraps it to WCOL. This function is called before executing cross-matching operations to ensure sufficient collateral is available.
+Collects every participant's side of the trade before any position is created: USDC (plus its fee) from buyers, shares from sellers.
 
 **Why Required:**
-Cross-matching requires USDC to be converted to WCOL (the collateral token used in CTF). This function centralizes the collection and wrapping logic, ensuring all buyer funds are properly prepared for the cross-matching process.
+Cross-matching needs WCOL (the CTF collateral) for splits and the sellers' shares for merges. Buyer fees are paid out here, so fee money never funds a split, mint or refund.
 
 **Inputs:**
 
-- `parsedOrders` (Parsed[]): Array of parsed order data
-- `isShort` (bool): Whether this is for SHORT orders (affects which USDC amount to collect)
+- `parsedOrders` (Parsed[]): Parsed taker and maker orders
+- `fillAmount` (uint256): Shares each order settles
+- `isShort` (bool): SHORT buyers pay `counterPayAmount` (the NO price); LONG buyers pay `payAmount` (the YES price)
 
 **Outputs:**
 None (internal function)
 
 **Key Operations:**
 
-1. Iterates through all parsed orders
-2. For BUY orders, transfers USDC from maker to adapter
-3. Wraps USDC to WCOL for use in CTF operations
+- BUY: pulls `cash + fee` USDC from the buyer in one transfer, wraps only `cash` into WCOL, and pays the fee to the fee receiver in USDC (`_chargeFee`)
+- SELL: pulls `fillAmount` shares from the seller (NO for LONG, YES for SHORT)
 
 ---
 
@@ -298,7 +320,9 @@ This function normalizes order data and extracts key information (maker, side, p
   - `payAmount` (uint256): USDC amount to pay (for buy orders)
   - `counterPayAmount` (uint256): USDC amount to return (for sell orders)
   - `questionId` (bytes32): Question identifier
-  - `feeRateBps` (uint256): Fee rate in basis points
+  - `feeAmount` (uint256): The order's USDC fee for this fill (set by the caller from the operator's fee arrays)
+  - `makingAmount` / `takingAmount` (uint256): The fill's making amount and the exchange's taking amount for it
+  - `orderHash` (bytes32): The order hash
 
 **Key Operations:**
 
@@ -309,132 +333,119 @@ This function normalizes order data and extracts key information (maker, side, p
 
 ---
 
-### Function: `_distributeYesTokens`
+### Function: `_handleBuyOrders` / `_processBuyOrder`
 
 **Functionality:**
-Distributes YES tokens to buyers after cross-matching operations. Calculates and collects fees before distribution.
+Delivers YES tokens to the buyers of a LONG cross-match after positions are converted.
 
 **Why Required:**
-After converting positions and creating YES tokens, this function ensures buyers receive their tokens. It also handles fee collection, which is a critical part of the protocol's revenue model.
+After the pivot split and conversion, the adapter holds one YES of each question per share. Each buyer receives the one it bought.
 
 **Inputs:**
 
-- `parsedOrders` (Parsed[]): Array of parsed order data
-- `fillAmount` (uint256): The fill amount for all orders
+- `parsedOrders` (Parsed[]) / `order` (Parsed): Parsed order data
+- `fillAmount` (uint256): Shares each order settles
 
 **Outputs:**
 None (internal function)
 
 **Key Operations:**
 
-1. Iterates through all parsed orders
-2. For BUY orders, calculates fee amount
-3. Transfers fee in YES tokens to NegRiskAdapter vault
-4. Transfers remaining YES tokens to buyer
+- Transfers all `fillAmount` YES tokens to each buying maker, and then to a buying taker
+- Takes no fee in tokens: the buyer's fee was paid in USDC when its cash was collected
+- Emits `OrderFilled` with the order's USDC fee
 
 ---
 
 ### Function: `_distributeNoTokens`
 
 **Functionality:**
-Distributes NO tokens to buyers in SHORT cross-matching scenarios. Calculates and collects fees before distribution.
+Delivers NO tokens to the buyers of a SHORT cross-match after positions are split.
 
 **Why Required:**
-In SHORT orders, users buy NO tokens. This function handles the distribution of NO tokens after they are created via position splitting.
+In SHORT orders, users buy NO tokens. Splitting each question's position creates them in the adapter.
 
 **Inputs:**
 
 - `order` (Parsed): Parsed order data
-- `fillAmount` (uint256): The fill amount for the order
+- `fillAmount` (uint256): Shares the order settles
 
 **Outputs:**
 None (internal function)
 
 **Key Operations:**
 
-1. Calculates fee amount based on fee rate
-2. Transfers fee in NO tokens to NegRiskAdapter vault
-3. Transfers remaining NO tokens to buyer
+- Transfers all `fillAmount` NO tokens to the buyer
+- Takes no fee in tokens: the buyer's fee was paid in USDC when its cash was collected
 
 ---
 
 ### Function: `_mergeNoTokens`
 
 **Functionality:**
-Merges NO tokens with YES tokens to get USDC for sellers in SHORT cross-matching scenarios. Collects fees and distributes USDC to sellers.
+Pays a seller of YES tokens in a SHORT cross-match: merges the adapter's NO with the seller's YES into WCOL, then pays the seller its proceeds less its fee.
 
 **Why Required:**
-When users sell NO tokens in SHORT orders, they need to receive USDC. This function merges the NO tokens with YES tokens to unlock the USDC collateral, then distributes it to sellers after fee collection.
+A YES seller's shares only turn into collateral once merged with the matching NO from the split.
 
 **Inputs:**
 
 - `order` (Parsed): Parsed order data
-- `fillAmount` (uint256): The fill amount for the order
+- `fillAmount` (uint256): Shares the order settles
 
 **Outputs:**
 None (internal function)
 
 **Key Operations:**
 
-1. Transfers YES tokens from seller to adapter
-2. Merges NO tokens (already in adapter) with YES tokens to get USDC
-3. Calculates fee amount
-4. Unwraps WCOL to USDC for fee collection (to vault)
-5. Unwraps remaining WCOL to USDC for seller
+1. Merges `fillAmount` NO (from the split) with the seller's YES (collected in `_collectAllFunds`) into WCOL
+2. Pays `payAmount − fee` to the seller and the fee to the fee receiver, both as USDC (`_payProceeds`). Reverts `FeeExceedsProceeds` if the fee is larger than the proceeds
 
 ---
 
 ### Function: `_handleSellOrders`
 
 **Functionality:**
-Processes all sell orders in LONG cross-matching scenarios. Iterates through parsed orders and processes each sell order individually.
+Pays every SELL maker in a LONG cross-match.
 
 **Why Required:**
-This function centralizes the handling of sell orders in LONG cross-matching. It ensures all sell orders are processed consistently and tracks the total USDC needed for vault operations.
+Centralises seller payouts so every seller is handled the same way.
 
 **Inputs:**
 
 - `parsedOrders` (Parsed[]): Array of parsed order data
-- `fillAmount` (uint256): The fill amount for all orders
+- `fillAmount` (uint256): Shares each order settles
 
 **Outputs:**
-
-- `uint256`: Total USDC amount that needs to be returned to the vault
+None (internal function)
 
 **Key Operations:**
 
-1. Iterates through all parsed orders
-2. For SELL orders, calls `_processSellOrder`
-3. Accumulates total vault USDC amount
-4. Returns total for WCOL burning calculation
+- For each SELL maker, calls `_processSellOrder` and emits `OrderFilled` with its USDC fee
 
 ---
 
 ### Function: `_processSellOrder`
 
 **Functionality:**
-Processes a single sell order in LONG cross-matching. Merges user's NO tokens with generated YES tokens to unlock USDC, then distributes it to the seller after fee collection.
+Pays one seller of NO tokens in a LONG cross-match: merges the seller's NO with the YES created by the conversion into WCOL, then pays the seller its proceeds less its fee.
 
 **Why Required:**
-Sell orders require merging NO tokens with YES tokens to unlock the USDC collateral. This function handles the merging, fee collection, and USDC distribution for individual sell orders.
+A NO seller's shares only turn into collateral once merged with the matching YES.
 
 **Inputs:**
 
 - `order` (Parsed): Parsed order data (must be a SELL order)
-- `fillAmount` (uint256): The fill amount for the order
+- `fillAmount` (uint256): Shares the order settles
 
 **Outputs:**
-
-- `uint256`: The pay amount for this order (for vault accounting)
+None (internal function)
 
 **Key Operations:**
 
-1. Validates order is a SELL order
-2. Transfers NO tokens from user to adapter
-3. Merges NO tokens with YES tokens to get USDC
-4. Calculates fee amount
-5. Unwraps WCOL to USDC for fee collection (to vault)
-6. Unwraps remaining WCOL to USDC for seller
+1. Reverts `OrderNotSell` if the order is not a SELL
+2. Merges `fillAmount` NO (collected in `_collectAllFunds`) with YES into WCOL
+3. Pays `counterPayAmount − fee` to the seller and the fee to the fee receiver, both as USDC (`_payProceeds`). Reverts `FeeExceedsProceeds` if the fee is larger than the proceeds
 
 ---
 
@@ -468,10 +479,10 @@ Position IDs are used throughout the CTF, but sometimes we need to know which qu
 ### Function: `_refundLeftoverTokens`
 
 **Functionality:**
-Refunds any leftover tokens (WCOL or CTF tokens) that were pulled from the taker but not used in the cross-matching operation.
+Runs at the end of every cross-match group and leaves the adapter holding nothing: WCOL goes to the taker, a selling taker's leftover shares go back to it, and any USDC goes to the fee receiver.
 
 **Why Required:**
-The CTF exchange may pull tokens from the taker before validation. If not all tokens are used, this function ensures they are refunded to maintain fairness and prevent token loss.
+A BUY taker's surplus (prices summing above 1) is refunded here as WCOL. A match never leaves USDC behind, so any USDC found was sent to the adapter by mistake; the fee receiver can return it.
 
 **Inputs:**
 
@@ -482,9 +493,77 @@ None (internal function)
 
 **Key Operations:**
 
-1. Determines which asset ID to check based on order side
-2. Gets balance of that asset in the adapter
-3. Unwraps WCOL or transfers CTF tokens back to taker
+- BUY taker: unwraps the adapter's whole WCOL balance to the taker
+- SELL taker: returns the adapter's balance of the taker's token to it (its surplus was already paid with its proceeds)
+- Sends the adapter's whole USDC balance to the fee receiver. No `FeeCharged` is emitted: it is not a fee
+
+---
+
+### Function: `_validateTakerFee`
+
+**Functionality:**
+Caps the taker's fee on the cash it actually spends (BUY) or receives (SELL) in this group, not on its limit price.
+
+**Why Required:**
+The exchange caps a taker's fee on its actual cash after settlement. The adapter computes the same amount from the orders' prices before settlement, so USDC or WCOL already in the adapter can't change it.
+
+**Inputs:**
+
+- `parsedOrders` (Parsed[]): Parsed taker (index 0) and maker orders
+- `fillAmount` (uint256): Shares each order settles
+- `isLong` (bool): The group's intent
+
+**Outputs:**
+None (internal view function)
+
+**Key Operations:**
+
+- Returns at once for a zero fee, which always passes
+- `makersIn` = the makers' YES-side cash: `payAmount` for a maker trading YES (LONG BUY, SHORT SELL), `fill − counterPayAmount` for one trading NO
+- Taker cash: `makersIn` for a LONG SELL or SHORT BUY taker; `fill − makersIn` (0 if negative) for a LONG BUY or SHORT SELL taker
+- Calls `ctfExchange.validateFee(fee, cash)`, which reverts `FeeExceedsMaxRate` above the exchange's maximum rate
+
+---
+
+### Function: `_payProceeds`
+
+**Functionality:**
+Pays a seller (maker or taker) its proceeds less its fee, and the fee to the fee receiver, both in USDC.
+
+**Why Required:**
+One payout path for every seller keeps the fee handling identical on LONG and SHORT, maker and taker.
+
+**Inputs:**
+
+- `seller` (address): The seller
+- `proceeds` (uint256): The seller's proceeds, held by the adapter as WCOL
+- `feeAmount` (uint256): The seller's USDC fee
+
+**Outputs:**
+None (internal function)
+
+**Key Operations:**
+
+- Reverts `FeeExceedsProceeds` if the fee is larger than the proceeds (needed when the exchange's cap is 0, i.e. disabled)
+- Unwraps `proceeds − fee` to the seller as USDC, then charges the fee from WCOL (`_chargeFee`)
+
+---
+
+### Function: `_chargeFee`
+
+**Functionality:**
+The one place fees are paid: sends the fee to the fee receiver in USDC and emits `FeeCharged(receiver, amount)`. Does nothing for a zero fee.
+
+**Why Required:**
+Every fee reaches the receiver the same way and is visible as one event, whichever side paid it.
+
+**Inputs:**
+
+- `feeAmount` (uint256): The fee
+- `fromWcol` (bool): true for a SELL fee held as WCOL (unwrapped to the receiver); false for a BUY fee pulled as USDC (transferred)
+
+**Outputs:**
+None (internal function)
 
 ---
 
@@ -610,6 +689,10 @@ Applied to `crossMatchLongOrders` and `crossMatchShortOrders` functions
 - `InsufficientUSDCBalance()`: Insufficient USDC balance for WCOL minting
 - `InvalidUSDCBalance()`: Invalid USDC balance for WCOL minting
 - `MissingUnresolvedQuestion()`: Some unresolved questions are missing from orders
+- `MismatchedArrayLengths()`: A fee or fill array doesn't have one entry per group or per order
+- `FeeExceedsProceeds()`: A seller's fee is larger than its proceeds
+- `FeeExceedsMaxRate()` (from the exchange): A fee is above the exchange's maximum rate for that party's cash
+- `InvalidFeeReceiver()`: The fee receiver would be the zero address
 
 ---
 
@@ -618,9 +701,9 @@ Applied to `crossMatchLongOrders` and `crossMatchShortOrders` functions
 1. **Self-Financing**: All WCOL minted during operations must be burned by the end, ensuring no net token creation
 2. **Price Validation**: Combined prices of all orders must equal 1, ensuring balanced cross-matching
 3. **Complete Coverage**: All unresolved questions must be present in orders for cross-matching to work
-4. **Fee Collection**: Fees are collected in the appropriate token type (YES tokens for buy orders, USDC for sell orders)
+4. **Fees in USDC, set by the operator**: Every fee is a USDC amount chosen by the operator for each fill, capped by the exchange's maximum rate, and paid to the fee receiver with a `FeeCharged` event. Buyers pay it on top of their cash, sellers out of their proceeds; no fee is ever taken in YES/NO tokens or WCOL
 5. **Pivot-Based Conversion**: Uses one question as a pivot to create initial tokens, then converts to other questions
-6. **Reentrancy Protection**: All public/external functions use `nonReentrant` modifier
+6. **Reentrancy Protection**: `hybridMatchOrders`, the only entry point, is `nonReentrant`; the cross-match functions are internal
 
 ---
 

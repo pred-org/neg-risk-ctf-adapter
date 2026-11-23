@@ -57,7 +57,8 @@ contract NegRiskCtfExchangeTestHelper is Test, OrderHelper, StorageHelper {
             _ctf: ctf,
             _negRiskAdapter: negRiskAdapter,
             _proxyFactory: address(0),
-            _safeFactory: address(0)
+            _safeFactory: address(0),
+            _feeReceiver: vm.createWallet("feeReceiver").addr
         });
 
         // allow negRiskCtfExchange to transfer using the NegRiskAdapter

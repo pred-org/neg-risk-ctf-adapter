@@ -6,7 +6,9 @@ import {OrderIntent, OrderStatus, Order, Side} from "lib/ctf-exchange/src/exchan
 interface ICTFExchange {
     error MakingGtRemaining();
 
-    event FeeCharged(address indexed receiver, uint256 tokenId, uint256 amount);
+    event FeeCharged(address indexed receiver, uint256 amount);
+    event FeeReceiverUpdated(address indexed feeReceiver);
+    event MaxFeeRateUpdated(uint256 maxFeeRate);
     event NewAdmin(address indexed newAdminAddress, address indexed admin);
     event NewOperator(address indexed newOperatorAddress, address indexed admin);
     event OrderCancelled(bytes32 indexed orderHash);
@@ -36,23 +38,18 @@ interface ICTFExchange {
     event TradingPaused(address indexed pauser);
     event TradingUnpaused(address indexed pauser);
 
-    function FEE_RATIO() external view returns (uint256);
-    function BPS_DIVISOR() external view returns (uint256);
-
     function addAdmin(address admin_) external;
     function addOperator(address operator_) external;
     function admins(address) external view returns (uint256);
     function cancelOrder(Order memory order) external;
     function cancelOrders(OrderIntent[] memory orders) external;
     function domainSeparator() external view returns (bytes32);
-    function fillOrder(OrderIntent memory order, uint256 fillAmount) external;
-    function fillOrders(OrderIntent[] memory orders, uint256[] memory fillAmounts) external;
     function getCollateral() external view returns (address);
     function getComplement(uint256 token) external view returns (uint256);
     function getConditionId(uint256 token) external view returns (bytes32);
     function getCtf() external view returns (address);
-    function getCtfAddress() external view returns (address);
-    function getMaxFeeRate() external pure returns (uint256);
+    function getFeeReceiver() external view returns (address);
+    function getMaxFeeRate() external view returns (uint256);
     function getOrderStatus(bytes32 orderHash) external view returns (OrderStatus memory);
     function getPolyProxyFactoryImplementation() external view returns (address);
     function getPolyProxyWalletAddress(address _addr) external view returns (address);
@@ -69,7 +66,9 @@ interface ICTFExchange {
         OrderIntent memory takerOrder,
         OrderIntent[] memory makerOrders,
         uint256 takerFillAmount,
-        uint256[] memory makerFillAmounts
+        uint256[] memory makerFillAmounts,
+        uint256 takerFeeAmount,
+        uint256[] memory makerFeeAmounts
     ) external;
     function nonces(address) external view returns (uint256);
     function onERC1155BatchReceived(address, address, uint256[] memory, uint256[] memory, bytes memory)
@@ -89,14 +88,19 @@ interface ICTFExchange {
     function renounceAdminRole() external;
     function renounceOperatorRole() external;
     function safeFactory() external view returns (address);
+    function setFeeReceiver(address receiver) external;
+    function setMaxFeeRate(uint256 rate) external;
     function setProxyFactory(address _newProxyFactory) external;
     function setSafeFactory(address _newSafeFactory) external;
     function supportsInterface(bytes4 interfaceId) external view returns (bool);
     function unpauseTrading() external;
     function validateComplement(uint256 token, uint256 complement) external view;
+    function validateFee(uint256 fee, uint256 cashValue) external view;
     function validateOrder(OrderIntent memory order) external view;
     function validateOrderSignature(bytes32 orderHash, Order memory order) external view;
     function validateTokenId(uint256 tokenId) external view;
     function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external;
-    function performOrderChecks(OrderIntent memory orderIntent, uint256 making) external returns (uint256, bytes32);
+    function performOrderChecks(OrderIntent memory orderIntent, uint256 making, uint256 fee)
+        external
+        returns (uint256, bytes32);
 }

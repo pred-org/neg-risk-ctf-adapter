@@ -60,7 +60,6 @@ contract OrderHelper is Script {
             nonce: 0,
             questionId: _questionId,
             intent: _intent,
-            feeRateBps: 0,
             signatureType: SignatureType.EOA,
             signature: new bytes(0)
         });

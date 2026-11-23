@@ -39,11 +39,12 @@ library DeployLib {
         address _negRiskAdapter,
         address _ctf,
         address _proxyFactory,
-        address _safeFactory
+        address _safeFactory,
+        address _feeReceiver
     ) internal returns (address) {
         address deployment = _deployCode(
             "out/NegRiskCtfExchange.sol/NegRiskCtfExchange.json",
-            abi.encode(_collateral, _ctf, _negRiskAdapter, _proxyFactory, _safeFactory)
+            abi.encode(_collateral, _ctf, _negRiskAdapter, _proxyFactory, _safeFactory, _feeReceiver)
         );
         vm.label(deployment, "NegRiskCtfExchange");
         return deployment;

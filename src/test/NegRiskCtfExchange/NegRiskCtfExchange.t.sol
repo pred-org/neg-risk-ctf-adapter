@@ -50,123 +50,6 @@ contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
         });
     }
 
-    function test_NegRiskCtfExchange_fillOrderBuy() public {
-        uint256 USDC_AMOUNT = 50_000_000;
-        uint256 TOKEN_AMOUNT = 100_000_000;
-
-        // operator approvals
-        vm.startPrank(operator.addr);
-        IConditionalTokens(ctf).setApprovalForAll(negRiskCtfExchange, true);
-        IConditionalTokens(ctf).setApprovalForAll(negRiskAdapter, true);
-        vm.stopPrank();
-
-        // alice approvals
-        vm.prank(alice.addr);
-        IERC20(usdc).approve(negRiskCtfExchange, USDC_AMOUNT);
-
-        // split initial tokens
-        vm.startPrank(carly.addr);
-        _dealERC20(usdc, carly.addr, TOKEN_AMOUNT);
-        IERC20(usdc).approve(negRiskAdapter, TOKEN_AMOUNT);
-        INegRiskAdapter(negRiskAdapter).splitPosition(usdc, bytes32(0), conditionId, partition, TOKEN_AMOUNT);
-        IConditionalTokens(ctf).safeTransferFrom(carly.addr, operator.addr, yesPositionId, TOKEN_AMOUNT, "");
-        vm.stopPrank();
-
-        // deal alice USDC
-        _dealERC20(usdc, alice.addr, USDC_AMOUNT);
-
-        // sign order
-        Order memory order = _createAndSignOrder({
-            _exchange: negRiskCtfExchange,
-            _pk: alice.privateKey,
-            _tokenId: yesPositionId,
-            _makerAmount: USDC_AMOUNT,
-            _takerAmount: TOKEN_AMOUNT,
-            _side: Side.BUY,
-            _intent: Intent.LONG,
-            _questionId: questionId
-        });
-
-        // before
-        assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), 0);
-        assertEq(IConditionalTokens(ctf).balanceOf(operator.addr, yesPositionId), TOKEN_AMOUNT);
-        assertEq(IERC20(usdc).balanceOf(alice.addr), USDC_AMOUNT);
-        assertEq(IERC20(usdc).balanceOf(operator.addr), 0);
-
-        // -- FILL ORDER
-        vm.prank(operator.addr);
-        OrderIntent memory orderIntent = _convertOrderToOrderIntent(order, yesPositionId, uint8(Side.BUY), USDC_AMOUNT);
-        console2.logUint(orderIntent.order.price);
-        console2.logUint(orderIntent.makerAmount);
-        console2.logUint(orderIntent.takerAmount);
-        require(orderIntent.makerAmount == USDC_AMOUNT, "Incorrect maker amount");
-        require(orderIntent.takerAmount == TOKEN_AMOUNT, "Incorrect taker amount");
-        
-        ICTFExchange(negRiskCtfExchange).fillOrder(orderIntent, USDC_AMOUNT); // Use makerAmount as fill amount
-
-        // after
-        assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), TOKEN_AMOUNT);
-        assertEq(IConditionalTokens(ctf).balanceOf(operator.addr, yesPositionId), 0);
-        assertEq(IERC20(usdc).balanceOf(alice.addr), 0);
-        assertEq(IERC20(usdc).balanceOf(operator.addr), USDC_AMOUNT);
-    }
-
-    function test_NegRiskCtfExchange_fillOrderSell() public {
-        uint256 USDC_AMOUNT = 50_000_000;
-        uint256 TOKEN_AMOUNT = 100_000_000;
-
-        // operator approvals
-        vm.startPrank(operator.addr);
-        IERC20(usdc).approve(negRiskCtfExchange, USDC_AMOUNT);
-        vm.stopPrank();
-
-        // alice approvals
-        vm.startPrank(alice.addr);
-        IConditionalTokens(ctf).setApprovalForAll(negRiskCtfExchange, true);
-        IConditionalTokens(ctf).setApprovalForAll(negRiskAdapter, true);
-        vm.stopPrank();
-
-        // split initial tokens
-        vm.startPrank(carly.addr);
-        _dealERC20(usdc, carly.addr, TOKEN_AMOUNT);
-        IERC20(usdc).approve(negRiskAdapter, TOKEN_AMOUNT);
-        INegRiskAdapter(negRiskAdapter).splitPosition(usdc, bytes32(0), conditionId, partition, TOKEN_AMOUNT);
-        IConditionalTokens(ctf).safeTransferFrom(carly.addr, alice.addr, yesPositionId, TOKEN_AMOUNT, "");
-        vm.stopPrank();
-
-        // deal operator USDC
-        _dealERC20(usdc, operator.addr, USDC_AMOUNT);
-
-        // sign order
-        Order memory order = _createAndSignOrder({
-            _exchange: negRiskCtfExchange,
-            _pk: alice.privateKey,
-            _tokenId: yesPositionId,
-            _makerAmount: TOKEN_AMOUNT,
-            _takerAmount: USDC_AMOUNT,
-            _side: Side.SELL,
-            _intent: Intent.SHORT,
-            _questionId: questionId
-        });
-
-        // before
-        assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), TOKEN_AMOUNT);
-        assertEq(IConditionalTokens(ctf).balanceOf(operator.addr, yesPositionId), 0);
-        assertEq(IERC20(usdc).balanceOf(alice.addr), 0);
-        assertEq(IERC20(usdc).balanceOf(operator.addr), USDC_AMOUNT);
-
-        // -- FILL ORDER
-        vm.prank(operator.addr);
-        OrderIntent memory orderIntent = _convertOrderToOrderIntent(order, yesPositionId, uint8(Side.SELL), TOKEN_AMOUNT);
-        ICTFExchange(negRiskCtfExchange).fillOrder(orderIntent, TOKEN_AMOUNT);
-
-        // after
-        assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), 0);
-        assertEq(IConditionalTokens(ctf).balanceOf(operator.addr, yesPositionId), TOKEN_AMOUNT);
-        assertEq(IERC20(usdc).balanceOf(alice.addr), USDC_AMOUNT);
-        assertEq(IERC20(usdc).balanceOf(operator.addr), 0);
-    }
-
     function test_NegRiskCtfExchange_matchOrders_buySell() public {
         uint256 USDC_AMOUNT = 50_000_000;
         uint256 TOKEN_AMOUNT = 100_000_000;
@@ -235,7 +118,9 @@ contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
 
         // -- MATCH ORDERS --
         vm.prank(operator.addr);
-        ICTFExchange(negRiskCtfExchange).matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts);
+        ICTFExchange(negRiskCtfExchange).matchOrders(
+            takerOrder, makerOrders, takerFillAmount, makerFillAmounts, 0, new uint256[](makerOrders.length)
+        );
 
         // after
         assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), TOKEN_AMOUNT);
@@ -313,7 +198,9 @@ contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
 
         // -- MATCH ORDERS --
         vm.prank(operator.addr);
-        ICTFExchange(negRiskCtfExchange).matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts);
+        ICTFExchange(negRiskCtfExchange).matchOrders(
+            takerOrder, makerOrders, takerFillAmount, makerFillAmounts, 0, new uint256[](makerOrders.length)
+        );
 
         // after
         assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), TOKEN_AMOUNT);
@@ -380,7 +267,9 @@ contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
 
         // -- MATCH ORDERS --
         vm.prank(operator.addr);
-        ICTFExchange(negRiskCtfExchange).matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts);
+        ICTFExchange(negRiskCtfExchange).matchOrders(
+            takerOrder, makerOrders, takerFillAmount, makerFillAmounts, 0, new uint256[](makerOrders.length)
+        );
 
         // after
         assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), TOKEN_AMOUNT);
@@ -462,7 +351,9 @@ contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
 
         // -- MATCH ORDERS --
         vm.prank(operator.addr);
-        ICTFExchange(negRiskCtfExchange).matchOrders(takerOrder, makerOrders, takerFillAmount, makerFillAmounts);
+        ICTFExchange(negRiskCtfExchange).matchOrders(
+            takerOrder, makerOrders, takerFillAmount, makerFillAmounts, 0, new uint256[](makerOrders.length)
+        );
 
         // after
         assertEq(IConditionalTokens(ctf).balanceOf(alice.addr, yesPositionId), 0);

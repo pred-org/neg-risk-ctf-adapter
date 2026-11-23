@@ -43,6 +43,7 @@ interface ICrossMatchingAdapter {
         OrderIntent[] orders;
         OrderType orderType;
         uint256[] makerFillAmounts;
+        uint256[] makerFeeAmounts; // fee charged to each maker order, in USDC; parallel to makerFillAmounts
     }
 
     // Enums
@@ -66,24 +67,12 @@ interface ICrossMatchingAdapter {
         OrderIntent calldata takerOrder,
         MakerOrder[] calldata makerOrders,
         uint256[] calldata takerFillAmounts,
+        uint256[] calldata takerFeeAmounts,
         uint8 singleOrderCount
     ) external;
 
-    function crossMatchShortOrders(
-        bytes32 marketId,
-        OrderIntent calldata takerOrder,
-        OrderIntent[] calldata multiOrderMaker,
-        uint256 takerFillAmount,
-        uint256[] calldata makerFillAmounts
-    ) external;
-
-    function crossMatchLongOrders(
-        bytes32 marketId,
-        OrderIntent calldata takerOrder,
-        OrderIntent[] calldata multiOrderMaker,
-        uint256 takerFillAmount,
-        uint256[] calldata makerFillAmounts
-    ) external;
+    function getFeeReceiver() external view returns (address);
+    function setFeeReceiver(address receiver) external;
 
     function getCollateral() external view returns (address);
     function getCtf() external view returns (address);

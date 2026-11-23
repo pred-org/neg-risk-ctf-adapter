@@ -24,7 +24,8 @@ contract NegRiskFeeModuleAdmin_Test is Test {
             _ctf: ctf,
             _negRiskAdapter: negRiskAdapter,
             _proxyFactory: address(0),
-            _safeFactory: address(0)
+            _safeFactory: address(0),
+            _feeReceiver: vm.createWallet("feeReceiver").addr
         });
 
         alice = vm.createWallet("alice").addr;

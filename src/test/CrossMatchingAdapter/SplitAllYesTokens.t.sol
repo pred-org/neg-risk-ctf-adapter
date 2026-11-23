@@ -67,7 +67,7 @@ contract SplitAllYesTokensTest is Test, TestHelper {
         vm.label(address(negRiskAdapter), "NegRiskAdapter");
 
         // Deploy real CTFExchange contract
-        ctfExchange = new CTFExchange(address(usdc), address(negRiskAdapter), address(0), address(0));
+        ctfExchange = new CTFExchange(address(usdc), address(negRiskAdapter), address(0), address(0), makeAddr("feeReceiver"));
         vm.label(address(ctfExchange), "CTFExchange");
 
         // Deploy RevNegRiskAdapter
@@ -82,7 +82,7 @@ contract SplitAllYesTokensTest is Test, TestHelper {
         vm.stopPrank();
 
         // Deploy CrossMatchingAdapter
-        adapter = new CrossMatchingAdapter(negRiskOperator, ICTFExchange(address(ctfExchange)), IRevNegRiskAdapter(address(revNegRiskAdapter)));
+        adapter = new CrossMatchingAdapter(negRiskOperator, ICTFExchange(address(ctfExchange)), IRevNegRiskAdapter(address(revNegRiskAdapter)), makeAddr("feeReceiver"));
         vm.label(address(adapter), "CrossMatchingAdapter");
 
         // Add RevNegRiskAdapter as owner of WrappedCollateral so it can mint tokens
