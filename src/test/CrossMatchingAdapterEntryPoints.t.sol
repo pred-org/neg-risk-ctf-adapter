@@ -7,12 +7,28 @@ import {ReentrantMaker} from "src/test/mock/ReentrantMaker.sol";
 
 /// @notice hybridMatchOrders is the only adapter entry point that moves assets, and it is guarded.
 contract CrossMatchingAdapterEntryPointsTest is CrossMatchingAdapterTestBase {
-    /// The cross-match functions are internal: their selectors are not in the dispatcher.
+    /// The cross-match functions are internal: their selectors are not in the dispatcher. Selectors are built from
+    /// the current struct shapes (so they follow any change to Order, OrderIntent or MakerOrder), and the
+    /// construction is checked against hybridMatchOrders' real selector, which uses the same tuples.
     function test_crossMatchFunctionsNotExternallyCallable() public {
+        string memory order = "(uint256,address,address,address,uint256,uint256,bytes32,uint8,uint8,bytes)";
+        string memory intent = string.concat("(uint256,uint8,", order, ",uint256,uint256)");
+        string memory group = string.concat("(", intent, "[],uint8,uint256[],uint256[])");
+        assertEq(
+            _selector(string.concat("hybridMatchOrders(bytes32,", intent, ",", group, "[],uint256[],uint256[],uint8)")),
+            adapter.hybridMatchOrders.selector,
+            "selector construction out of date"
+        );
+
+        string memory crossArgs = string.concat("(bytes32,", intent, ",", group, ",uint256,uint256)");
         bytes memory code = address(adapter).code;
-        assertFalse(_codeHasPush4(code, 0x33eeed9c), "crossMatchLongOrders is callable");
-        assertFalse(_codeHasPush4(code, 0xd9e06779), "crossMatchShortOrders is callable");
-        assertTrue(_codeHasPush4(code, 0xdd0f22fb), "hybridMatchOrders missing (scan broken)");
+        assertFalse(_codeHasPush4(code, _selector(string.concat("crossMatchLongOrders", crossArgs))), "long callable");
+        assertFalse(_codeHasPush4(code, _selector(string.concat("crossMatchShortOrders", crossArgs))), "short callable");
+        assertTrue(_codeHasPush4(code, adapter.hybridMatchOrders.selector), "hybridMatchOrders missing (scan broken)");
+    }
+
+    function _selector(string memory signature) internal pure returns (bytes4) {
+        return bytes4(keccak256(bytes(signature)));
     }
 
     /// A maker contract holding the operator role that re-enters hybridMatchOrders from its ERC-1155

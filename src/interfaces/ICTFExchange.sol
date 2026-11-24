@@ -11,7 +11,6 @@ interface ICTFExchange {
     event MaxFeeRateUpdated(uint256 maxFeeRate);
     event NewAdmin(address indexed newAdminAddress, address indexed admin);
     event NewOperator(address indexed newOperatorAddress, address indexed admin);
-    event OrderCancelled(bytes32 indexed orderHash);
     event OrderFilled(
         bytes32 indexed orderHash,
         address indexed maker,
@@ -41,8 +40,6 @@ interface ICTFExchange {
     function addAdmin(address admin_) external;
     function addOperator(address operator_) external;
     function admins(address) external view returns (uint256);
-    function cancelOrder(Order memory order) external;
-    function cancelOrders(OrderIntent[] memory orders) external;
     function domainSeparator() external view returns (bytes32);
     function getCollateral() external view returns (address);
     function getComplement(uint256 token) external view returns (uint256);
@@ -58,10 +55,9 @@ interface ICTFExchange {
     function getSafeFactory() external view returns (address);
     function getSafeFactoryImplementation() external view returns (address);
     function hashOrder(Order memory order) external view returns (bytes32);
-    function incrementNonce() external;
     function isAdmin(address usr) external view returns (bool);
     function isOperator(address usr) external view returns (bool);
-    function isValidNonce(address usr, uint256 nonce) external view returns (bool);
+    function isUserPaused(address usr) external view returns (bool);
     function matchOrders(
         OrderIntent memory takerOrder,
         OrderIntent[] memory makerOrders,
@@ -70,7 +66,6 @@ interface ICTFExchange {
         uint256 takerFeeAmount,
         uint256[] memory makerFeeAmounts
     ) external;
-    function nonces(address) external view returns (uint256);
     function onERC1155BatchReceived(address, address, uint256[] memory, uint256[] memory, bytes memory)
         external
         returns (bytes4);
@@ -99,7 +94,6 @@ interface ICTFExchange {
     function validateOrder(OrderIntent memory order) external view;
     function validateOrderSignature(bytes32 orderHash, Order memory order) external view;
     function validateTokenId(uint256 tokenId) external view;
-    function updateOrderStatus(OrderIntent memory orderIntent, uint256 makingAmount) external;
     function performOrderChecks(OrderIntent memory orderIntent, uint256 making, uint256 fee)
         external
         returns (uint256, bytes32);

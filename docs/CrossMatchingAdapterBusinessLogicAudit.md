@@ -123,6 +123,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 
 - All unresolved questions must be present (`allUnresolvedQuestionsPresent`)
 - Reverts if the fill amount is zero
+- Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker, taker included, has paused its account on the exchange and the pause has taken effect
 
 ---
 
@@ -157,6 +158,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 
 - All unresolved questions must be present (`allUnresolvedQuestionsPresent`)
 - Reverts if the fill amount is zero
+- Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker, taker included, has paused its account on the exchange and the pause has taken effect
 
 ---
 

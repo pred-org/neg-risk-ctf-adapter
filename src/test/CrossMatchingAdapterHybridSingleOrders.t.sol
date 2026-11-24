@@ -214,8 +214,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
             taker: address(0),
             price: price,
             quantity: quantity,
-            expiration: 0,
-            nonce: 0,
             questionId: questionIdParam,
             intent: Intent(intent),
             signatureType: SignatureType.EOA,
@@ -230,8 +228,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
             taker: order.taker,
             price: order.price,
             quantity: order.quantity,
-            expiration: order.expiration,
-            nonce: order.nonce,
             questionId: order.questionId,
             intent: Intent(uint8(order.intent)),
             signatureType: SignatureType(uint8(order.signatureType)),
@@ -747,8 +743,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
           console2.log("    Order.taker:", uint256(uint160(makerOrders[i].orders[j].order.taker)));
           console2.log("    Order.price:", makerOrders[i].orders[j].order.price);
           console2.log("    Order.quantity:", makerOrders[i].orders[j].order.quantity);
-          console2.log("    Order.expiration:", makerOrders[i].orders[j].order.expiration);
-          console2.log("    Order.nonce:", makerOrders[i].orders[j].order.nonce);
           console2.log("    Order.questionId:", uint256(makerOrders[i].orders[j].order.questionId));
           console2.log("    Order.intent:", uint8(makerOrders[i].orders[j].order.intent));
           console2.log("    Order.signatureType:", uint8(makerOrders[i].orders[j].order.signatureType));
@@ -892,8 +886,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
           console2.log("    Order.taker:", uint256(uint160(makerOrders[i].orders[j].order.taker)));
           console2.log("    Order.price:", makerOrders[i].orders[j].order.price);
           console2.log("    Order.quantity:", makerOrders[i].orders[j].order.quantity);
-          console2.log("    Order.expiration:", makerOrders[i].orders[j].order.expiration);
-          console2.log("    Order.nonce:", makerOrders[i].orders[j].order.nonce);
           console2.log("    Order.questionId:", uint256(makerOrders[i].orders[j].order.questionId));
           console2.log("    Order.intent:", uint8(makerOrders[i].orders[j].order.intent));
           console2.log("    Order.signatureType:", uint8(makerOrders[i].orders[j].order.signatureType));
@@ -1038,8 +1030,6 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
           console2.log("    Order.taker:", uint256(uint160(makerOrders[i].orders[j].order.taker)));
           console2.log("    Order.price:", makerOrders[i].orders[j].order.price);
           console2.log("    Order.quantity:", makerOrders[i].orders[j].order.quantity);
-          console2.log("    Order.expiration:", makerOrders[i].orders[j].order.expiration);
-          console2.log("    Order.nonce:", makerOrders[i].orders[j].order.nonce);
           console2.log("    Order.questionId:", uint256(makerOrders[i].orders[j].order.questionId));
           console2.log("    Order.intent:", uint8(makerOrders[i].orders[j].order.intent));
           console2.log("    Order.signatureType:", uint8(makerOrders[i].orders[j].order.signatureType));

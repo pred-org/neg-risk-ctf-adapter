@@ -56,8 +56,6 @@ contract OrderHelper is Script {
             taker: address(0),
             price: price,
             quantity: quantity, // This should be the amount of tokens to receive
-            expiration: 0,
-            nonce: 0,
             questionId: _questionId,
             intent: _intent,
             signatureType: SignatureType.EOA,

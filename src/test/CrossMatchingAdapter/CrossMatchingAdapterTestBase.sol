@@ -355,8 +355,6 @@ abstract contract CrossMatchingAdapterTestBase is Test, TestHelper {
             taker: address(0),
             price: isYes ? price : 1e6 - price,
             quantity: buy ? takerAmount : makerAmount,
-            expiration: 0,
-            nonce: 0,
             questionId: questionIdParam,
             intent: Intent(intent),
             signatureType: SignatureType.EOA,
