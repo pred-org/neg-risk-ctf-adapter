@@ -224,8 +224,11 @@ contract CrossMatchingAdapterInvariantsTest is CrossMatchingAdapterTestBase {
         for (uint256 i = 0; i < 3; i++) {
             bool isYes = isLong == e.buys[i];
             uint256 cash = (isYes ? prices[i] : 1e6 - prices[i]) * e.fill / 1e6;
-            // Unbacked WCOL is minted for every seller: LONG its payAmount, SHORT its counterPayAmount
-            if (!e.buys[i]) e.minted += (isLong ? prices[i] : 1e6 - prices[i]) * e.fill / 1e6;
+            // Unbacked WCOL is minted for every seller: a selling maker what merging its shares returns after paying
+            // it (fill - its cash); a selling taker its own price's cash (LONG payAmount, SHORT counterPayAmount)
+            if (!e.buys[i]) {
+                e.minted += i == 0 ? (isLong ? prices[i] : 1e6 - prices[i]) * e.fill / 1e6 : e.fill - cash;
+            }
             if (i == 0) continue;
 
             uint256 fee = bound(feeSeeds[i - 1], 0, cash * 500 / 10_000);

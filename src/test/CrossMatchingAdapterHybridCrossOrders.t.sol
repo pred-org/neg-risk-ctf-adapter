@@ -1197,8 +1197,9 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         
         // Set up event expectations for LONG cross-match
         _expectMakerOrderFilledEvents(makerOrders[0].orders, makerOrders[0].makerFillAmounts, expectedFillAmount, takerOrder.order.maker);
-        _expectTakerOrderFilledEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
-        _expectOrdersMatchedEvent(takerOrder, takerFillAmount[0], expectedFillAmount);
+        // The taker's events report what it paid: the set's cost, 1 - 0.30 - 0.20 = 0.50 a share, not the 0.6 sent
+        _expectTakerOrderFilledEvent(takerOrder, 0.5e6, expectedFillAmount);
+        _expectOrdersMatchedEvent(takerOrder, 0.5e6, expectedFillAmount);
         
         // Execute hybrid match orders
         adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);

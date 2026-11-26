@@ -18,6 +18,7 @@ import {Helpers} from "src/libraries/Helpers.sol";
 import {OrderIntent, Order, Side, Intent} from "lib/ctf-exchange/src/exchange/libraries/OrderStructs.sol";
 import {ITradingEE} from "lib/ctf-exchange/src/exchange/interfaces/ITrading.sol";
 import {IFeesEE} from "lib/ctf-exchange/src/exchange/interfaces/IFees.sol";
+import {CalculatorHelper} from "lib/ctf-exchange/src/exchange/libraries/CalculatorHelper.sol";
 import {Auth} from "lib/ctf-exchange/src/exchange/mixins/Auth.sol";
 import {Pausable} from "lib/ctf-exchange/src/exchange/mixins/Pausable.sol";
 
@@ -74,8 +75,8 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         Side side;
         uint256 tokenId;
         uint256 priceQ6;    
-        uint256 payAmount;    // = shares * price (for buy orders)
-        uint256 counterPayAmount; // = shares * (1 - price) (for sell orders)
+        uint256 payAmount;    // = shares * price; a LONG BUY taker's is set to its cost (_recordTakerBuy)
+        uint256 counterPayAmount; // = shares * (1 - price); a SHORT BUY taker's is set to its cost (_recordTakerBuy)
         bytes32 questionId;     
         uint256 feeAmount;     // fee amount
         uint256 makingAmount; // making amount
@@ -224,7 +225,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         uint256 takerFillAmount,
         uint256 takerFeeAmount
     ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
-        (uint256 fillAmount, Parsed[] memory parsedOrders) = _parseTakerOrderShort(takerOrder, takerFillAmount, takerFeeAmount, makerGroup.orders.length);
+        (uint256 fillAmount, Parsed[] memory parsedOrders) = _parseTakerOrderShort(takerOrder, makerGroup, takerFillAmount, takerFeeAmount);
         
         (uint256 totalSellUSDC, uint256 totalCombinedPrice) = _parseMakerOrdersShort(makerGroup, parsedOrders, fillAmount);
         
@@ -232,6 +233,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         if (totalCombinedPrice > ONE) {
             revert InvalidCombinedPrice();
         }
+        if (takerOrder.side == Side.BUY) _recordTakerBuy(takerOrder, parsedOrders, fillAmount, takerFillAmount, false);
         _validateTakerFee(parsedOrders, fillAmount, false);
 
         // Execute cross-matching logic (fees are paid in USDC during execution)
@@ -243,25 +245,31 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
 
     function _parseTakerOrderShort(
         OrderIntent calldata takerOrder,
+        ICrossMatchingAdapter.MakerOrder calldata makerGroup,
         uint256 takerFillAmount,
-        uint256 takerFeeAmount,
-        uint256 makerOrderCount
+        uint256 takerFeeAmount
     ) internal returns (uint256 fillAmount, Parsed[] memory parsedOrders) {
-        // Validate taker order signature and parameters
-        (uint256 takingAmount, bytes32 orderHash) = ctfExchange.performOrderChecks(takerOrder, takerFillAmount, 0);
-
+        uint256 makingAmount;
+        uint256 takingAmount;
+        bytes32 orderHash;
         if (takerOrder.side == Side.BUY) {
-            fillAmount = takingAmount;
+            // A BUY taker gets every share the makers trade. It is validated, recorded and charged on what the set
+            // costs it once the makers are parsed (_recordTakerBuy).
+            fillAmount = _makerShares(makerGroup);
+            takingAmount = fillAmount;
         } else {
+            // A SELL taker: validate its order and record what it sends, as before
+            (takingAmount, orderHash) = ctfExchange.performOrderChecks(takerOrder, takerFillAmount, 0);
             fillAmount = takerFillAmount;
+            makingAmount = takerFillAmount;
         }
 
         if (fillAmount == 0) {
             revert InvalidFillAmount();
         }
 
-        parsedOrders = new Parsed[](makerOrderCount + 1);
-        parsedOrders[0] = _parseOrder(takerOrder, fillAmount, takerFillAmount, takingAmount, orderHash);
+        parsedOrders = new Parsed[](makerGroup.orders.length + 1);
+        parsedOrders[0] = _parseOrder(takerOrder, fillAmount, makingAmount, takingAmount, orderHash);
         parsedOrders[0].feeAmount = takerFeeAmount;
     }
 
@@ -287,8 +295,9 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
             parsedOrders[i + 1].feeAmount = makerGroup.makerFeeAmounts[i];
             totalCombinedPrice += parsedOrders[i + 1].priceQ6;
             if (parsedOrders[i + 1].side == Side.SELL) {
-                // For sell orders, amount that we need for minting
-                totalSellUSDC += parsedOrders[i + 1].counterPayAmount;
+                // Flash-mint what merging the seller's shares returns after paying it; burned in full below.
+                // fill - payAmount (not counterPayAmount) so rounding never leaves a split short.
+                totalSellUSDC += fillAmount - parsedOrders[i + 1].payAmount;
             }
             unchecked {
                 ++i;
@@ -429,9 +438,10 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         // - Use taker's question ID as pivot instead of hardcoded 0
         // - Handle USDC flow correctly for partial market scenarios
         
-        (uint256 fillAmount, Parsed[] memory parsedOrders) = _parseTakerOrderLong(takerOrder, takerFillAmount, takerFeeAmount, makerGroup.orders.length);
+        (uint256 fillAmount, Parsed[] memory parsedOrders) = _parseTakerOrderLong(takerOrder, makerGroup, takerFillAmount, takerFeeAmount);
         
         uint256 totalSellUSDC = _parseMakerOrdersLong(makerGroup, parsedOrders, fillAmount);
+        if (takerOrder.side == Side.BUY) _recordTakerBuy(takerOrder, parsedOrders, fillAmount, takerFillAmount, true);
         _validateTakerFee(parsedOrders, fillAmount, true);
         
         // Execute cross-matching logic
@@ -443,27 +453,33 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
 
     function _parseTakerOrderLong(
         OrderIntent calldata takerOrder,
+        ICrossMatchingAdapter.MakerOrder calldata makerGroup,
         uint256 takerFillAmount,
-        uint256 takerFeeAmount,
-        uint256 makerOrderCount
+        uint256 takerFeeAmount
     ) internal returns (uint256 fillAmount, Parsed[] memory parsedOrders) {
-        // Validate taker order signature and parameters
-        (uint256 takingAmount, bytes32 orderHash) = ctfExchange.performOrderChecks(takerOrder, takerFillAmount, 0);
-
+        uint256 makingAmount;
+        uint256 takingAmount;
+        bytes32 orderHash;
         if (takerOrder.side == Side.BUY) {
-            fillAmount = takingAmount;
+            // A BUY taker gets every share the makers trade. It is validated, recorded and charged on what the set
+            // costs it once the makers are parsed (_recordTakerBuy).
+            fillAmount = _makerShares(makerGroup);
+            takingAmount = fillAmount;
         } else {
+            // A SELL taker: validate its order and record what it sends, as before
+            (takingAmount, orderHash) = ctfExchange.performOrderChecks(takerOrder, takerFillAmount, 0);
             fillAmount = takerFillAmount;
+            makingAmount = takerFillAmount;
         }
 
         if (fillAmount == 0) {
             revert InvalidFillAmount();
         }
 
-        parsedOrders = new Parsed[](makerOrderCount + 1);
+        parsedOrders = new Parsed[](makerGroup.orders.length + 1);
 
         // Store parsed taker order; maker orders are validated in the aggregation loop below
-        parsedOrders[0] = _parseOrder(takerOrder, fillAmount, takerFillAmount, takingAmount, orderHash);
+        parsedOrders[0] = _parseOrder(takerOrder, fillAmount, makingAmount, takingAmount, orderHash);
         parsedOrders[0].feeAmount = takerFeeAmount;
     }
 
@@ -496,7 +512,9 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
             parsedOrders[i + 1] = _parseOrder(multiOrderMaker[i], fillAmount, makerFillAmounts[i], makerTakingAmount, orderHash);
             parsedOrders[i + 1].feeAmount = makerGroup.makerFeeAmounts[i];
             if (parsedOrders[i + 1].side == Side.SELL) {
-                totalSellUSDC += parsedOrders[i + 1].payAmount;
+                // Flash-mint what merging the seller's shares returns after paying it; burned in full below.
+                // fill - counterPayAmount (not payAmount) so rounding never leaves the split short.
+                totalSellUSDC += fillAmount - parsedOrders[i + 1].counterPayAmount;
             }
             totalCombinedPrice += parsedOrders[i + 1].priceQ6;
             unchecked {
@@ -718,18 +736,15 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
     /// @dev Caps the taker's fee like the exchange does: on the cash the taker actually spends (BUY) or
     /// receives (SELL), not on what it signed for. That cash is whatever the makers do not cover:
     /// - LONG: the makers put in C = sum of BUY payAmount + sum of SELL (fill - counterPayAmount).
-    ///   A BUY taker spends fill - C (the rest of its payment is refunded as surplus); a SELL taker receives C.
+    ///   A BUY taker spends fill - C, pulled exactly (_recordTakerBuy); a SELL taker receives C.
+    ///   If C covers the whole set, a BUY taker pays its signed price and gets the surplus back: its cap is 0.
     /// - SHORT: the makers put in D = sum of BUY (fill - counterPayAmount) + sum of SELL payAmount.
     ///   A BUY taker spends D; a SELL taker receives fill - D.
     function _validateTakerFee(Parsed[] memory parsedOrders, uint256 fillAmount, bool isLong) internal view {
         // A zero fee always passes the cap
         if (parsedOrders[0].feeAmount == 0) return;
 
-        uint256 makersIn;
-        for (uint256 i = 1; i < parsedOrders.length; i++) {
-            Parsed memory order = parsedOrders[i];
-            makersIn += (order.side == Side.BUY) == isLong ? order.payAmount : fillAmount - order.counterPayAmount;
-        }
+        uint256 makersIn = _makersIn(parsedOrders, fillAmount, isLong);
 
         // A LONG SELL or SHORT BUY taker gets the makers' side; a LONG BUY or SHORT SELL taker the remainder.
         // A SELL taker's fee is also checked against its actual proceeds at payout.
@@ -737,6 +752,57 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         if ((parsedOrders[0].side == Side.SELL) == isLong) cashValue = makersIn;
         else if (makersIn < fillAmount) cashValue = fillAmount - makersIn;
         ctfExchange.validateFee(parsedOrders[0].feeAmount, cashValue);
+    }
+
+    /// @dev What the makers put into the set (see _validateTakerFee): LONG C, SHORT D
+    function _makersIn(Parsed[] memory parsedOrders, uint256 fillAmount, bool isLong)
+        internal
+        pure
+        returns (uint256 makersIn)
+    {
+        for (uint256 i = 1; i < parsedOrders.length; i++) {
+            Parsed memory order = parsedOrders[i];
+            makersIn += (order.side == Side.BUY) == isLong ? order.payAmount : fillAmount - order.counterPayAmount;
+        }
+    }
+
+    /// @dev The shares every order of a cross group trades, set by its first maker: a SELL maker's fill, or what a BUY
+    /// maker's cash buys at its price. _checkMakerShares holds every maker to it.
+    function _makerShares(ICrossMatchingAdapter.MakerOrder calldata makerGroup) internal pure returns (uint256) {
+        if (makerGroup.orders.length == 0) revert InvalidFillAmount();
+        OrderIntent calldata maker = makerGroup.orders[0];
+        uint256 fill = makerGroup.makerFillAmounts[0];
+        if (maker.side == Side.SELL) return fill;
+        return CalculatorHelper.calculateTakingAmount(fill, maker.makerAmount, maker.takerAmount);
+    }
+
+    /// @dev Validates and records a BUY taker of a cross group on what the set actually costs it, and sets it to be
+    /// pulled exactly that: what the makers do not cover (LONG fill - makersIn, SHORT makersIn). If the makers alone
+    /// pay for a LONG set, the taker pays its signed price for the shares and gets the surplus back, as before.
+    function _recordTakerBuy(
+        OrderIntent calldata takerOrder,
+        Parsed[] memory parsedOrders,
+        uint256 fillAmount,
+        uint256 takerFillAmount,
+        bool isLong
+    ) internal {
+        uint256 makersIn = _makersIn(parsedOrders, fillAmount, isLong);
+        uint256 cost;
+        if (!isLong) cost = makersIn;
+        else if (makersIn < fillAmount) cost = fillAmount - makersIn;
+        else cost = parsedOrders[0].payAmount;
+
+        // Never more than the operator sent for this group
+        if (cost > takerFillAmount) revert ITradingEE.AssetAccountingMismatch();
+        // Validates the taker and records the cost on its order; a zero cost reverts ZeroMakerAmount
+        (uint256 takingAmount, bytes32 orderHash) = ctfExchange.performOrderChecks(takerOrder, cost, 0);
+        // The shares it gets must be at least what the cost buys at its worst price
+        if (takingAmount > fillAmount) revert ITradingEE.TooLittleTokensReceived();
+
+        parsedOrders[0].makingAmount = cost;
+        parsedOrders[0].orderHash = orderHash;
+        if (isLong) parsedOrders[0].payAmount = cost;
+        else parsedOrders[0].counterPayAmount = cost;
     }
 
     /// @dev Pays a seller its proceeds less its fee, and the fee to the fee receiver, both in USDC
@@ -797,7 +863,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
 
         uint256 refund = _getBalance(makerAssetId);
         if (makerAssetId == 0) {
-            wcol.unwrap(takerOrder.order.maker, refund);
+            if (refund > 0) wcol.unwrap(takerOrder.order.maker, refund);
         } else {
             if (refund > 0) _transfer(address(this), takerOrder.order.maker, makerAssetId, refund);
         }
