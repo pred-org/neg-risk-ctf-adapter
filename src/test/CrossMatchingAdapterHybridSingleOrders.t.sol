@@ -95,6 +95,10 @@ contract CrossMatchingAdapterHybridSingleOrdersTest is Test, TestHelper {
         negRiskAdapter.wcol().addOwner(address(revNegRiskAdapter));
         vm.stopPrank();
         negRiskAdapter.addAdmin(address(ctfExchange));
+        // creating markets takes the market creator role: tokens on the exchange, setPrepared on the adapter
+        ctfExchange.addMarketCreator(address(this));
+        negRiskAdapter.addMarketCreator(address(this));
+        negRiskOperator.addMarketCreator(address(this));
 
         vm.startPrank(address(ctfExchange));
         ctf.setApprovalForAll(address(negRiskAdapter), true);

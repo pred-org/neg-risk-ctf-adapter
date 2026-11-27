@@ -4,7 +4,7 @@ pragma solidity ^0.8.15;
 import {TestHelper, console} from "src/dev/TestHelper.sol";
 
 import {NegRiskAdapter, INegRiskAdapterEE} from "src/NegRiskAdapter.sol";
-import {NegRiskOperator} from "src/NegRiskOperator.sol";
+import {NegRiskOperator, INegRiskOperatorEE} from "src/NegRiskOperator.sol";
 import {WrappedCollateral} from "src/WrappedCollateral.sol";
 import {DeployLib} from "src/dev/libraries/DeployLib.sol";
 import {USDC} from "src/test/mock/USDC.sol";
@@ -48,6 +48,10 @@ contract IntegrationTest is TestHelper {
 
         vm.prank(admin);
         nrOperator.setOracle(address(umaCtfAdapter));
+
+        // preparing markets and questions takes the market creator role
+        vm.prank(admin);
+        nrOperator.addMarketCreator(admin);
     }
 
     function test_initialize() public {
@@ -88,7 +92,9 @@ contract IntegrationTest is TestHelper {
         nrOperator.prepareQuestion(marketId, data, requestId);
     }
 
-    function test_initializePrepareAndResolve() public {
+    /// The UMA adapter reports [1,0] / [0,1]; the operator takes only the TrustedCtfAdapter's 1_000_000 scale, so
+    /// the UMA result is rejected and the question stays unreported
+    function test_initializePrepare_umaResultRejected() public {
         bytes memory data = new bytes(100);
         uint256 feeBips = 0;
 
@@ -118,14 +124,10 @@ contract IntegrationTest is TestHelper {
         // yes
         optimisticOracle.setPrice(1 ether);
 
+        vm.expectRevert(INegRiskOperatorEE.InvalidPayouts.selector);
         umaCtfAdapter.resolve(requestId);
 
-        assertTrue(nrOperator.results(questionId));
-        assertEq(nrOperator.reportedAt(questionId), block.timestamp);
-
-        nrOperator.resolveQuestion(questionId);
-
-        assertTrue(nrAdapter.getDetermined(marketId));
-        assertEq(nrAdapter.getResult(marketId), 1);
+        assertEq(nrOperator.reportedAt(questionId), 0);
+        assertFalse(nrAdapter.getDetermined(marketId));
     }
 }

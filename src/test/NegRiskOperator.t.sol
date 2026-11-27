@@ -20,8 +20,9 @@ contract NegRiskOperatorTest is TestHelper, INegRiskOperatorEE {
     address oracle;
     address vault;
 
-    uint256[] payoutsTrue = [1, 0];
-    uint256[] payoutsFalse = [0, 1];
+    // Results arrive on the TrustedCtfAdapter's 1_000_000 scale
+    uint256[] payoutsTrue = [1_000_000, 0];
+    uint256[] payoutsFalse = [0, 1_000_000];
 
     function setUp() public {
         vault = vm.createWallet("vault").addr;
@@ -36,6 +37,10 @@ contract NegRiskOperatorTest is TestHelper, INegRiskOperatorEE {
 
         vm.prank(alice);
         nrOperator.setOracle(oracle);
+
+        // preparing markets and questions takes the market creator role
+        vm.prank(alice);
+        nrOperator.addMarketCreator(alice);
     }
 
     function test_initialState() public {
@@ -160,10 +165,10 @@ contract NegRiskOperatorTest is TestHelper, INegRiskOperatorEE {
         nrOperator.reportPayouts(_requestId, payouts);
     }
 
-    function test_revert_reportPayouts_invalidPayoutsValues(bytes32 _requestId, uint8 _payout0, uint8 _payout1)
+    function test_revert_reportPayouts_invalidPayoutsValues(bytes32 _requestId, uint64 _payout0, uint64 _payout1)
         public
     {
-        vm.assume(uint256(_payout0) + uint256(_payout1) != 1);
+        vm.assume(!(_payout0 == 1_000_000 && _payout1 == 0) && !(_payout0 == 0 && _payout1 == 1_000_000));
 
         uint256[] memory payouts = new uint256[](2);
         payouts[0] = _payout0;
@@ -178,6 +183,43 @@ contract NegRiskOperatorTest is TestHelper, INegRiskOperatorEE {
         vm.expectRevert(InvalidPayouts.selector);
         vm.prank(oracle);
         nrOperator.reportPayouts(_requestId, payouts);
+    }
+
+    /// The old [1,0] / [0,1] scale is rejected: results must be on the 1_000_000 scale
+    function test_revert_reportPayouts_oldScale(bytes32 _requestId, bool _result) public {
+        uint256[] memory payouts = new uint256[](2);
+        payouts[_result ? 0 : 1] = 1;
+
+        vm.prank(alice);
+        bytes32 marketId = nrOperator.prepareMarket(0, "market");
+        vm.prank(alice);
+        nrOperator.prepareQuestion(marketId, "question", _requestId);
+
+        vm.expectRevert(InvalidPayouts.selector);
+        vm.prank(oracle);
+        nrOperator.reportPayouts(_requestId, payouts);
+    }
+
+    /// A question resolves only to a clear YES or NO: a split that adds up to 1_000_000, like 30/70 or 50/50, is rejected
+    function test_revert_reportPayouts_splitResult(bytes32 _requestId) public {
+        uint256[] memory split = new uint256[](2);
+        split[0] = 300_000;
+        split[1] = 700_000;
+        uint256[] memory fiftyFifty = new uint256[](2);
+        fiftyFifty[0] = 500_000;
+        fiftyFifty[1] = 500_000;
+
+        vm.prank(alice);
+        bytes32 marketId = nrOperator.prepareMarket(0, "market");
+        vm.prank(alice);
+        nrOperator.prepareQuestion(marketId, "question", _requestId);
+
+        vm.startPrank(oracle);
+        vm.expectRevert(InvalidPayouts.selector);
+        nrOperator.reportPayouts(_requestId, split);
+        vm.expectRevert(InvalidPayouts.selector);
+        nrOperator.reportPayouts(_requestId, fiftyFifty);
+        vm.stopPrank();
     }
 
     function test_revert_reportPayouts_invalidRequestId(bytes32 _requestId, bool _result) public {

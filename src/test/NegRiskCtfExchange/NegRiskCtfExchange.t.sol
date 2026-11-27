@@ -7,6 +7,7 @@ import {IConditionalTokens, ICTFExchange, IERC20, INegRiskAdapter} from "../../i
 import {AddressLib} from "../../dev/libraries/AddressLib.sol";
 import {NegRiskCtfExchangeTestHelper} from "./NegRiskCtfExchangeTestHelper.sol";
 import {console2} from "../../../lib/forge-std/src/console2.sol";
+import {IAuth, IAuthEE} from "../../../lib/ctf-exchange/src/exchange/interfaces/IAuth.sol";
 
 contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
     function setUp() public {
@@ -17,8 +18,20 @@ contract NegRiskCtfExchange_Test is NegRiskCtfExchangeTestHelper {
         yesPositionId = INegRiskAdapter(negRiskAdapter).getPositionId(questionId, true);
         noPositionId = INegRiskAdapter(negRiskAdapter).getPositionId(questionId, false);
 
-        vm.prank(admin.addr);
+        // registering tokens takes the market creator role
+        vm.startPrank(admin.addr);
+        IAuth(negRiskCtfExchange).addMarketCreator(admin.addr);
         ICTFExchange(negRiskCtfExchange).registerToken(yesPositionId, noPositionId, conditionId, questionId);
+        vm.stopPrank();
+    }
+
+    /// The neg-risk exchange inherits the creator-only registerToken: without the role even an admin can't register
+    function test_registerToken_needsMarketCreator() public {
+        vm.prank(admin.addr);
+        IAuth(negRiskCtfExchange).removeMarketCreator(admin.addr);
+        vm.expectRevert(IAuthEE.NotMarketCreator.selector);
+        vm.prank(admin.addr);
+        ICTFExchange(negRiskCtfExchange).registerToken(1001, 1002, bytes32(uint256(7)), bytes32(uint256(8)));
     }
 
     function _convertOrderToOrderIntent(Order memory order, uint256 tokenId, uint8 side, uint256 fillAmount) 

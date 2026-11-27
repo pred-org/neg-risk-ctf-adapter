@@ -30,6 +30,7 @@ contract RevNegRiskAdapter_SetUp is TestHelper, IRevNegRiskAdapterEE {
         ctf = IConditionalTokens(DeployLib.deployConditionalTokens());
         usdc = new USDC();
         nrAdapter = new NegRiskAdapter(address(ctf), address(usdc), vault);
+        nrAdapter.addMarketCreator(address(this)); // setPrepared takes the market creator role
         revAdapter = new RevNegRiskAdapter(address(ctf), address(usdc), vault, INegRiskAdapter(address(nrAdapter)));
         wcol = revAdapter.wcol();
         vm.prank(address(nrAdapter));

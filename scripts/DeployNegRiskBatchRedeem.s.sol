@@ -61,11 +61,6 @@ contract DeployNegRiskBatchRedeem is Script {
         return deployForChain(137);
     }
 
-    /// @notice Deploy for Monad testnet
-    function deployMonad() public returns (address batchRedeem) {
-        return deployForChain(10143);
-    }
-
     /// @notice Deploy for Base Sepolia testnet
     function deployBaseSepolia() public returns (address batchRedeem) {
         return deployForChain(84532);

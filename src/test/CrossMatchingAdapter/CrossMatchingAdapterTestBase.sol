@@ -80,6 +80,10 @@ abstract contract CrossMatchingAdapterTestBase is Test, TestHelper {
         revNegRiskAdapter =
             new RevNegRiskAdapter(address(ctf), address(usdc), vault, INegRiskAdapter(address(negRiskAdapter)));
         negRiskAdapter.addAdmin(address(ctfExchange));
+        // creating markets takes the market creator role: tokens on the exchange, setPrepared on the adapter
+        ctfExchange.addMarketCreator(address(this));
+        negRiskAdapter.addMarketCreator(address(this));
+        negRiskOperator.addMarketCreator(address(this));
 
         vm.startPrank(address(ctfExchange));
         ctf.setApprovalForAll(address(negRiskAdapter), true);

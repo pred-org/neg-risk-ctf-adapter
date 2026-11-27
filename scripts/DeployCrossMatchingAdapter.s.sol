@@ -90,11 +90,6 @@ contract DeployCrossMatchingAdapter is Script {
         return deployForChain(137);
     }
 
-    /// @notice Deploy for Monad testnet
-    function deployMonad() public returns (address adapter) {
-        return deployForChain(10143);
-    }
-
     /// @notice Deploy with custom parameters and save to addresses.json
     /// @param _negOperator The NegRiskOperator contract address
     /// @param _ctfExchange The CTFExchange contract address

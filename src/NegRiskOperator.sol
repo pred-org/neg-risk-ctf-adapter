@@ -2,7 +2,7 @@
 pragma solidity 0.8.19;
 
 import {NegRiskAdapter} from "src/NegRiskAdapter.sol";
-import {Auth} from "src/modules/Auth.sol";
+import {MarketCreatorAuth} from "src/modules/MarketCreatorAuth.sol";
 import {IAuthEE} from "src/modules/interfaces/IAuth.sol";
 import {NegRiskIdLib} from "src/libraries/NegRiskIdLib.sol";
 
@@ -39,10 +39,13 @@ interface INegRiskOperatorEE is IAuthEE {
 /// @title NegRiskOperator
 /// @notice Permissioned Operator for interacting with the NegRiskAdapter
 /// @author Mike Shrieve (mike@polymarket.com)
-contract NegRiskOperator is INegRiskOperatorEE, Auth {
+contract NegRiskOperator is INegRiskOperatorEE, MarketCreatorAuth {
     /*//////////////////////////////////////////////////////////////
                                  STATE
     //////////////////////////////////////////////////////////////*/
+
+    /// @notice The TrustedCtfAdapter's result scale: [RESULT_DENOMINATOR, 0] is YES and [0, RESULT_DENOMINATOR] is NO
+    uint256 public constant RESULT_DENOMINATOR = 1_000_000;
 
     NegRiskAdapter public immutable nrAdapter;
     address public oracle;
@@ -89,10 +92,11 @@ contract NegRiskOperator is INegRiskOperatorEE, Auth {
     //////////////////////////////////////////////////////////////*/
 
     /// @notice Prepares a market on the NegRiskAdapter
+    /// @notice OnlyMarketCreator
     /// @param _feeBips  - the market's fee rate out of 10_000
     /// @param _data     - the market metadata to be passed to the NegRiskAdapter
     /// @return marketId - the market id
-    function prepareMarket(uint256 _feeBips, bytes calldata _data) external onlyAdmin returns (bytes32) {
+    function prepareMarket(uint256 _feeBips, bytes calldata _data) external onlyMarketCreator returns (bytes32) {
         bytes32 marketId = nrAdapter.prepareMarket(_feeBips, _data);
         emit MarketPrepared(marketId, _feeBips, _data);
         return marketId;
@@ -103,7 +107,7 @@ contract NegRiskOperator is INegRiskOperatorEE, Auth {
     //////////////////////////////////////////////////////////////*/
 
     /// @notice Prepares a question on the NegRiskAdapter
-    /// @notice OnlyAdmin
+    /// @notice OnlyMarketCreator
     /// @notice Only one question can be prepared per requestId
     /// @param _marketId   - the id of the market in which to prepare the question
     /// @param _data       - the question metadata to be passed to the NegRiskAdapter
@@ -111,7 +115,7 @@ contract NegRiskOperator is INegRiskOperatorEE, Auth {
     /// @return questionId - the resulting question id
     function prepareQuestion(bytes32 _marketId, bytes calldata _data, bytes32 _requestId)
         external
-        onlyAdmin
+        onlyMarketCreator
         returns (bytes32)
     {
         if (questionIds[_requestId] != bytes32(0)) {
@@ -135,7 +139,8 @@ contract NegRiskOperator is INegRiskOperatorEE, Auth {
     /// @notice Only one report can be made per question
     /// @notice Sets the boolean result and reportedAt timestamp for the question
     /// @param _requestId - the question's oracle request id
-    /// @param _payouts   - the payouts to be reported, [1,0] if true, [0,1] if false, any other payouts are invalid
+    /// @param _payouts   - the payouts to be reported, [RESULT_DENOMINATOR, 0] if true, [0, RESULT_DENOMINATOR] if false,
+    /// any other payouts are invalid
     function reportPayouts(bytes32 _requestId, uint256[] calldata _payouts) external onlyOracle {
         if (_payouts.length != 2) {
             revert InvalidPayouts();
@@ -144,7 +149,7 @@ contract NegRiskOperator is INegRiskOperatorEE, Auth {
         uint256 payout0 = _payouts[0];
         uint256 payout1 = _payouts[1];
 
-        if (payout0 + payout1 != 1) {
+        if ((payout0 + payout1 != RESULT_DENOMINATOR) || (payout0 != 0 && payout1 != 0)) {
             revert InvalidPayouts();
         }
 
@@ -158,7 +163,7 @@ contract NegRiskOperator is INegRiskOperatorEE, Auth {
             revert QuestionAlreadyReported();
         }
 
-        bool result = payout0 == 1 ? true : false;
+        bool result = payout0 != 0;
 
         results[questionId] = result;
         reportedAt[questionId] = block.timestamp;

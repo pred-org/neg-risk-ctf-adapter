@@ -377,8 +377,8 @@ contract NegRiskAdapter is ERC1155TokenReceiver, MarketStateManager, INegRiskAda
 
     /// @notice Marks a market as prepared
     /// @param _marketId - the market id
-    /// @notice OnlyAdmin
-    function setPrepared(bytes32 _marketId) external onlyAdmin {
+    /// @notice OnlyMarketCreator
+    function setPrepared(bytes32 _marketId) external onlyMarketCreator {
         _setPrepared(_marketId);
     }
 

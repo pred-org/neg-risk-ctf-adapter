@@ -77,11 +77,6 @@ contract DeployRevNegRiskAdapter is Script {
         return deployForChain(137);
     }
 
-    /// @notice Deploy for Monad testnet
-    function deployMonad() public returns (address adapter) {
-        return deployForChain(10143);
-    }
-
     /// @notice Deploy with custom parameters and save to addresses.json
     /// @param _ctf The ConditionalTokens contract address
     /// @param _collateral The collateral token address

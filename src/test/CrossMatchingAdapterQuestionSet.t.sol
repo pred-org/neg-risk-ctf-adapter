@@ -12,7 +12,7 @@ contract CrossMatchingAdapterQuestionSetTest is CrossMatchingAdapterTestBase {
     function _marketWithQ2ResolvedNo() internal returns (bytes32[3] memory q, uint256[3] memory yes) {
         (q, yes,) = _threeQuestions();
         uint256[] memory no = new uint256[](2);
-        no[1] = 1;
+        no[1] = 1_000_000;
         vm.prank(oracle);
         negRiskOperator.reportPayouts(bytes32(uint256(3)), no);
         negRiskOperator.resolveQuestion(q[2]);
@@ -267,7 +267,7 @@ contract CrossMatchingAdapterQuestionSetTest is CrossMatchingAdapterTestBase {
             resolved &= resolved - 1; // un-resolve the lowest resolved question
         }
         uint256[] memory payouts = new uint256[](2);
-        payouts[1] = 1; // NO
+        payouts[1] = 1_000_000; // NO
         for (uint256 i = 0; i < n; i++) {
             if (resolved & (1 << i) == 0) continue;
             vm.prank(oracle);

@@ -77,7 +77,7 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
     uint256[] public dummyPayout;
 
     function setUp() public {
-        dummyPayout = [0, 1];
+        dummyPayout = [0, 1_000_000];
         oracle = vm.createWallet("oracle").addr;
         // Deploy mock USDC first
         usdc = IERC20(address(new MockUSDC()));
@@ -106,6 +106,10 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         vm.label(address(revNegRiskAdapter), "RevNegRiskAdapter");
         
         negRiskAdapter.addAdmin(address(ctfExchange));
+        // creating markets takes the market creator role: tokens on the exchange, setPrepared on the adapter
+        ctfExchange.addMarketCreator(address(this));
+        negRiskAdapter.addMarketCreator(address(this));
+        negRiskOperator.addMarketCreator(address(this));
 
         vm.startPrank(address(ctfExchange));
         ctf.setApprovalForAll(address(negRiskAdapter), true);
