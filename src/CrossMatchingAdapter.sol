@@ -287,6 +287,9 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
 
         // Validate all maker orders signatures and parameters and update the order status
         for (uint256 i = 0; i < multiOrderMaker.length; ) {
+            // A cross group settles every order by the taker's intent: a maker of the other intent would pay or
+            // receive the complement of the price it signed
+            if (multiOrderMaker[i].order.intent != Intent.SHORT) revert SideNotSupported();
             (uint256 makerTakingAmount, bytes32 orderHash) =
                 ctfExchange.performOrderChecks(multiOrderMaker[i], makerFillAmounts[i], makerGroup.makerFeeAmounts[i]);
             _checkMakerShares(multiOrderMaker[i].side, makerTakingAmount, makerFillAmounts[i], fillAmount);
@@ -505,6 +508,9 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         
         // Parse maker orders
         for (uint256 i = 0; i < multiOrderMaker.length; ) {
+            // A cross group settles every order by the taker's intent: a maker of the other intent would pay or
+            // receive the complement of the price it signed
+            if (multiOrderMaker[i].order.intent != Intent.LONG) revert SideNotSupported();
             (uint256 makerTakingAmount, bytes32 orderHash) =
                 ctfExchange.performOrderChecks(multiOrderMaker[i], makerFillAmounts[i], makerGroup.makerFeeAmounts[i]);
             _checkMakerShares(multiOrderMaker[i].side, makerTakingAmount, makerFillAmounts[i], fillAmount);

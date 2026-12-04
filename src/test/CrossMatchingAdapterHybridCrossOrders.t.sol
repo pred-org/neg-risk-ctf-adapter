@@ -1329,8 +1329,9 @@ contract CrossMatchingAdapterHybridCrossOrdersTest is Test, TestHelper, ICrossMa
         // Total prices: 0.1 + 0.1 + 0.1 + 0.1 + 0.6 = 1.0
         OrderIntent memory takerOrder = _createAndSignOrder(user1, yesPositionIds[2], 0, 0.6e6, 1e6, questionIds[2], 0, _user1PK);
         
-        // Execute hybrid match orders
-        vm.expectRevert(bytes("InvalidIntent()"));
+        // Execute hybrid match orders. The makers are SHORT under a LONG taker, so the group is rejected before the
+        // exchange's per-order intent check (InvalidIntent) is reached
+        vm.expectRevert(ICrossMatchingAdapter.SideNotSupported.selector);
         adapter.hybridMatchOrders(marketId, takerOrder, _zeroFees(makerOrders), takerFillAmount, new uint256[](takerFillAmount.length), 0);
     }
 

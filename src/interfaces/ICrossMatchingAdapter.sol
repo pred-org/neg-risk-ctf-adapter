@@ -15,7 +15,7 @@ import {IERC20} from "openzeppelin-contracts/token/ERC20/IERC20.sol";
 interface ICrossMatchingAdapter {
     // Errors
     error UnsupportedToken();      // order.tokenId not recognized as YES (buy) or NO (sell)
-    error SideNotSupported();      // only BUY-YES and SELL-NO supported in this adapter
+    error SideNotSupported();      // a cross-group maker's intent differs from the taker's (LONG and SHORT can't mix)
     error PriceOutOfRange();       // price must be ≤ 1
     error BootstrapShortfall();    // not enough buyer USDC to bootstrap pivot split
     error SupplyInvariant();       // insufficient YES supply computed
