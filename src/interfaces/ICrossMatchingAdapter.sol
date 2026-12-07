@@ -74,6 +74,8 @@ interface ICrossMatchingAdapter {
 
     function getFeeReceiver() external view returns (address);
     function setFeeReceiver(address receiver) external;
+    function pauseTrading() external;
+    function unpauseTrading() external;
 
     function getCollateral() external view returns (address);
     function getCtf() external view returns (address);

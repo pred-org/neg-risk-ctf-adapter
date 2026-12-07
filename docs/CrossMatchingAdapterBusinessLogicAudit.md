@@ -66,7 +66,7 @@ None (constructor)
 ### Function: `hybridMatchOrders`
 
 **Functionality:**
-The adapter's only entry point that moves assets (operator-only, `notPaused`, `nonReentrant`). It processes a mix of single orders (settled by the CTF exchange) and cross-match groups (settled by the adapter), and charges the fee the operator sets for each fill.
+The adapter's only entry point that moves assets (operator-only, `notPaused`, `nonReentrant`). The admin can stop it with `pauseTrading` and resume it with `unpauseTrading`; while the adapter is paused every call reverts `Paused`, and each exchange keeps its own pause for matches sent to it directly. It processes a mix of single orders (settled by the CTF exchange) and cross-match groups (settled by the adapter), and charges the fee the operator sets for each fill.
 
 **Why Required:**
 Handles simple single-order matches and complex cross-matching in one transaction. Single orders are batched into one exchange call; each cross-match group is settled on its own.
@@ -127,7 +127,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 - Reverts `MarketAlreadyDetermined` if a question of the market has already resolved YES
 - Every maker must be LONG like the taker (BUY YES or SELL NO); a SHORT maker reverts `SideNotSupported`
 - Reverts if the fill amount is zero
-- Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker, taker included, has paused its account on the exchange and the pause has taken effect
+- Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker or signer, taker included, has paused its account on the exchange and the pause has taken effect
 
 ---
 
@@ -166,7 +166,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 - Reverts `MarketAlreadyDetermined` if a question of the market has already resolved YES
 - Every maker must be SHORT like the taker (BUY NO or SELL YES); a LONG maker reverts `SideNotSupported`
 - Reverts if the fill amount is zero
-- Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker, taker included, has paused its account on the exchange and the pause has taken effect
+- Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker or signer, taker included, has paused its account on the exchange and the pause has taken effect
 
 ---
 

@@ -230,7 +230,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         ICrossMatchingAdapter.MakerOrder calldata makerGroup,
         uint256 takerFillAmount,
         uint256 takerFeeAmount
-    ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
+    ) internal allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
         (uint256 fillAmount, Parsed[] memory parsedOrders) = _parseTakerOrderShort(takerOrder, makerGroup, takerFillAmount, takerFeeAmount);
         
         (uint256 totalSellUSDC, uint256 totalCombinedPrice) = _parseMakerOrdersShort(makerGroup, parsedOrders, fillAmount);
@@ -421,7 +421,7 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         ICrossMatchingAdapter.MakerOrder calldata makerGroup,
         uint256 takerFillAmount,
         uint256 takerFeeAmount
-    ) internal onlyOperator notPaused allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
+    ) internal allUnresolvedQuestionsPresent(marketId, takerOrder, makerGroup.orders) {
         // Cross-matching function that handles scenarios including resolved questions:
         // 
         // Scenario 1: All buy orders (e.g., 4 users buying Yes1, Yes2, Yes3, Yes4)
@@ -855,6 +855,17 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
     /// @param receiver - The new fee receiver, never the zero address
     function setFeeReceiver(address receiver) external onlyAdmin {
         _setFeeReceiver(receiver);
+    }
+
+    /// @notice Stops cross-matching on this adapter: every hybridMatchOrders call reverts with Paused until it is
+    /// unpaused. Each exchange keeps its own pause for matches sent to it directly
+    function pauseTrading() external onlyAdmin {
+        _pauseTrading();
+    }
+
+    /// @notice Resumes cross-matching on this adapter
+    function unpauseTrading() external onlyAdmin {
+        _unpauseTrading();
     }
 
     function _setFeeReceiver(address receiver) internal {
