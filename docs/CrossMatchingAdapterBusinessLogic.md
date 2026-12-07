@@ -88,6 +88,8 @@ None (external function)
 **Functionality:**
 Settles one CROSS_MATCH group for LONG intent orders (buy YES / sell NO) across the market's questions. Supports markets where some questions are resolved. Uses the taker's question as the pivot for splitting positions.
 
+A BUY taker's order is a cash budget at a worst price, not a share cap, as on the exchange: it receives every share the makers trade and is charged only what the set costs it, so a better price delivers more shares than its signed `quantity`, and any unspent budget stays on the order.
+
 **Why Required:**
 Lets users trade several outcomes of one market against each other in a single settlement, with each party paying or receiving the price it signed and its own USDC fee.
 
@@ -104,7 +106,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 
 **Key Operations:**
 
-1. Validates the taker order with `ctfExchange.performOrderChecks(order, fill, 0)` and each maker order with `performOrderChecks(order, fill, makerFee)`. The exchange caps each maker's fee on that order's own amounts
+1. Validates each maker order with `performOrderChecks(order, makerFill, makerFee)`; the exchange caps each maker's fee on that order's own amounts. A SELL taker is validated and recorded on its whole fill with `performOrderChecks(order, fill, 0)`. A BUY taker gets every share the makers trade: after the makers are parsed it is validated and recorded on what the set costs it, `fill − makersIn` (its signed price for the shares if the makers alone pay for the set, the surplus being refunded), with `performOrderChecks(order, cost, 0)`. It reverts `AssetAccountingMismatch` if the cost is above what was sent and `TooLittleTokensReceived` if it is above the taker's worst price
 2. Requires every maker leg to settle exactly the fill (`FillAmountMismatch`) and the combined YES price to be at least 1 (`InvalidCombinedPrice`)
 3. Caps the taker's fee with `_validateTakerFee`
 4. Executes the match via `_executeLongCrossMatch`
@@ -125,6 +127,8 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 **Functionality:**
 Settles one CROSS_MATCH group for SHORT intent orders (buy NO / sell YES) across the market's questions. Supports markets where some questions are resolved. Splits every question's position and merges the YES set back into USDC.
 
+A BUY taker's order is a cash budget at a worst price, not a share cap, as on the exchange: it receives every share the makers trade and is charged only what the set costs it, so a better price delivers more shares than its signed `quantity`, and any unspent budget stays on the order.
+
 **Why Required:**
 Lets users trade several outcomes of one market against each other in a single settlement, with each party paying or receiving the price it signed and its own USDC fee.
 
@@ -141,7 +145,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 
 **Key Operations:**
 
-1. Validates the taker order with `ctfExchange.performOrderChecks(order, fill, 0)` and each maker order with `performOrderChecks(order, fill, makerFee)`. The exchange caps each maker's fee on that order's own amounts
+1. Validates each maker order with `performOrderChecks(order, makerFill, makerFee)`; the exchange caps each maker's fee on that order's own amounts. A SELL taker is validated and recorded on its whole fill with `performOrderChecks(order, fill, 0)`. A BUY taker gets every share the makers trade: after the makers are parsed it is validated and recorded on what the set costs it, `makersIn`, with `performOrderChecks(order, cost, 0)`. It reverts `AssetAccountingMismatch` if the cost is above what was sent and `TooLittleTokensReceived` if it is above the taker's worst price
 2. Requires every maker leg to settle exactly the fill (`FillAmountMismatch`) and the combined YES price to be at most 1 (`InvalidCombinedPrice`)
 3. Caps the taker's fee with `_validateTakerFee`
 4. Executes the match via `_executeShortCrossMatch`
