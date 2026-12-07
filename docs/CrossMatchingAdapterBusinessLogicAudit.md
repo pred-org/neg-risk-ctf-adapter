@@ -90,6 +90,9 @@ None (external function)
 - CROSS_MATCH groups go to `crossMatchLongOrders` or `crossMatchShortOrders` (by the taker's intent) with that group's taker fill and fee
 - Reverts `SingleOrderCountMismatch` if `singleOrderCount` is wrong
 
+**Gas and market size:**
+A cross-match group needs one order for every unresolved question of the market, so its cost grows with the market. In local tests a LONG group of BUY orders cost about 256k gas of execution per question (2 questions: 0.63M, 10: 2.57M, 40: 10.26M, 64: 16.70M, 66: 17.17M), plus about 7k gas of calldata per order. SELL orders and SHORT groups cost differently, and all groups of one call add up. If the chain caps gas per transaction (for example the 16,777,216 cap of EIP-7825), a cross-match group over a market with more than about 60 unresolved questions can't be settled in one transaction, and the adapter has no way to split it. The matching engine should estimate the gas of each call before sending it, keep cross groups below the cap, and match larger markets with SINGLE groups only.
+
 ---
 
 ### Function: `crossMatchLongOrders`
@@ -669,10 +672,8 @@ Cross-matching should only process orders for unresolved questions.
 
 **Expected Behavior:**
 
-- Returns true if question has not been reported
-- Returns true if reported but delay period has not passed
-- Returns true if reported and delay passed but condition not resolved (payoutDenominator == 0)
-- Returns false otherwise
+- Returns true while the question's CTF condition has no payouts (`payoutDenominator == 0`), including when the oracle has reported but `resolveQuestion` has not been called yet
+- Returns false once the condition is resolved
 
 ---
 

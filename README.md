@@ -13,14 +13,16 @@ The NegRiskOperator is designed to allow admin accounts to prepare questions and
 
 The Vault holds USDC and Yes tokens which are collected as fees from users who choose to convert NO positions, given a positive fee rate.
 
-## Use with the UmaCtfAdapter
+## Use with the TrustedCtfAdapter
 
-The NegRiskOperator and NegRiskAdapter are designed to be used with the [UmaCtfAdapter](https://github.com/pred-org/uma-ctf-adapter), or any oracle with the same interface.
-A dedicated UmaCtfAdapter will need to be deployed with the UmaCtfAdapter's `ctf` set to the address of the NegRiskAdapter, and the NegRiskOperator's `oracle` set to the address of the UmaCtfAdapter.
+The NegRiskOperator takes its results from the TrustedCtfAdapter (in the uma-ctf-adapter repository), or any oracle with the same interface.
+A dedicated TrustedCtfAdapter is deployed for neg risk markets with its `ctf` set to the address of the NegRiskOperator, and the NegRiskOperator's `oracle` is set to the address of that TrustedCtfAdapter (`setOracle`).
 
-In order to prepare a question for a market using the NegRiskOperator, the question must be initialized on the UmaCtfAdapter first. Then, the question may be prepared on the NegRiskOperator where the `_requestId` parameter is the `questionID` returned by the UmaCtfAdapter.
+To prepare a question, it must first be initialized on the TrustedCtfAdapter. Then the question may be prepared on the NegRiskOperator, where the `_requestId` parameter is the `questionID` returned by `TrustedCtfAdapter.initialize`.
 
-Note that the UmaCtfAdapter can return `[1,1]` as a possible outcome, which is not a valid outcome for the NegRiskAdapter. The NegRiskAdapter will revert if it receives this outcome. It is important that markets/questions are chosen carefully so that this outcome is not possible.
+The TrustedCtfAdapter reports through the NegRiskOperator's `reportPayouts`, which only accepts `[RESULT_DENOMINATOR, 0]` (yes) or `[0, RESULT_DENOMINATOR]` (no), with `RESULT_DENOMINATOR = 1_000_000`. Any other payout, such as the 50-50 result of `TrustedCtfAdapter.resolveInvalid`, reverts, so markets and questions must be chosen so that a tie is not possible.
+
+Once reported, a question can be resolved by anyone through `resolveQuestion` with no delay. The admin can flag a question before it is resolved to stop that, and then resolve it with `emergencyResolveQuestion`.
 
 ## Questions
 

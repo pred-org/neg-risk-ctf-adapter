@@ -177,7 +177,8 @@ contract NegRiskOperator is INegRiskOperatorEE, MarketCreatorAuth {
 
     /// @notice Resolves a question on the NegRiskAdapter
     /// @notice OnlyNotFlagged
-    /// @notice A question can only be resolved if the delay period has passed since the question was reported
+    /// @notice Anyone can resolve a question as soon as the oracle has reported it; there is no delay. To hold back a
+    /// report, the admin must flag the question before it is resolved
     /// @param _questionId - the id of the question to be resolved
     function resolveQuestion(bytes32 _questionId) external onlyNotFlagged(_questionId) {
         uint256 reportedAt_ = reportedAt[_questionId];
@@ -211,7 +212,7 @@ contract NegRiskOperator is INegRiskOperatorEE, MarketCreatorAuth {
 
     /// @notice Resolves a flagged question on the NegRiskAdapter
     /// @notice OnlyAdmin
-    /// @notice A flagged question can only be resolved if the delay period has passed since the question was flagged
+    /// @notice A flagged question can be resolved as soon as it is flagged; there is no delay
     /// @param _questionId - the id of the question to be resolved
     /// @param _result     - the boolean result of the question
     function emergencyResolveQuestion(bytes32 _questionId, bool _result) external onlyAdmin {

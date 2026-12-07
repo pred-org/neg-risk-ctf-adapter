@@ -2,7 +2,7 @@
 
 The NegRiskOperator is a permissioned controller for interacting with the NegRiskAdapter. The NegRiskOperator serves as the creator and maintainer for PRED's neg risk markets and questions.
 
-The admin may flag individual questions, which will prevent them from resolving normally. Additionally, flagged questions may be _emergency resolved_ manually by the admin, after a one hour delay.
+The admin may flag individual questions, which will prevent them from resolving normally. Additionally, flagged questions may be _emergency resolved_ manually by the admin. There is no delay: a flagged question can be emergency resolved as soon as it is flagged.
 
 ## Constuctor
 
@@ -55,11 +55,11 @@ bytes32 _requestId
 
 Resolves a question on the NegRiskAdapter once the oracle has reported the outcome via `reportPayouts`.
 
-There is a one hour delay period which must elapse between the call to `reportPayouts` and the call to `resolveQuestion`. This serves as a safety period in case there is a manipulation of the oracle.
+Anyone can call `resolveQuestion` as soon as the oracle has reported; there is no delay between `reportPayouts` and `resolveQuestion`. The only way to hold back a report is for the admin to flag the question before it is resolved, then resolve it with `emergencyResolveQuestion`.
 
 ## `reportPayouts`
 
-Receives the result of a question from the oracle. The oracle is expected to respond with a length two array of uint256s, `[1,0]` if yes, `[0,1]` if no. No other payouts are considered valid.
+Receives the result of a question from the oracle. The oracle is expected to respond with a length two array of uint256s, `[RESULT_DENOMINATOR, 0]` if yes, `[0, RESULT_DENOMINATOR]` if no, where `RESULT_DENOMINATOR = 1_000_000`. No other payouts are considered valid.
 
 ### Parameters
 
