@@ -113,6 +113,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 **Validation:**
 
 - All unresolved questions must be present (`allUnresolvedQuestionsPresent`)
+- Reverts `MarketAlreadyDetermined` if a question of the market has already resolved YES
 - Every maker must be LONG like the taker (BUY YES or SELL NO); a SHORT maker reverts `SideNotSupported`
 - Reverts if the fill amount is zero
 - Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker, taker included, has paused its account on the exchange and the pause has taken effect
@@ -149,6 +150,7 @@ None (internal function: reachable only through `hybridMatchOrders`, so it alway
 **Validation:**
 
 - All unresolved questions must be present (`allUnresolvedQuestionsPresent`)
+- Reverts `MarketAlreadyDetermined` if a question of the market has already resolved YES
 - Every maker must be SHORT like the taker (BUY NO or SELL YES); a LONG maker reverts `SideNotSupported`
 - Reverts if the fill amount is zero
 - Reverts `UserIsPaused` (from the exchange's `performOrderChecks`) if any order's maker, taker included, has paused its account on the exchange and the pause has taken effect

@@ -33,6 +33,7 @@ interface ICrossMatchingAdapter {
     error FillAmountMismatch();    // per-maker share count must match the taker's cross-match unit
     error OrderNotSell();          // order side must be SELL on the sell-processing path
     error QuestionIdMismatch();    // signed questionId does not derive the supplied tokenId
+    error MarketAlreadyDetermined(); // a question of the market resolved YES: the rest can only resolve NO
 
     // Events
     event OrderFilled(bytes32 indexed orderHash, address indexed maker, address indexed taker, uint256 makerAssetId, uint256 takerAssetId, uint256 makerAmountFilled, uint256 takerAmountFilled, uint256 fee);

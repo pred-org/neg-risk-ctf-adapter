@@ -15,6 +15,7 @@ import {IAssets} from "lib/ctf-exchange/src/exchange/interfaces/IAssets.sol";
 import {ICTFExchange} from "src/interfaces/ICTFExchange.sol";
 import {ICrossMatchingAdapter} from "./interfaces/ICrossMatchingAdapter.sol";
 import {Helpers} from "src/libraries/Helpers.sol";
+import {MarketData, MarketDataLib} from "src/types/MarketData.sol";
 import {OrderIntent, Order, Side, Intent} from "lib/ctf-exchange/src/exchange/libraries/OrderStructs.sol";
 import {ITradingEE} from "lib/ctf-exchange/src/exchange/interfaces/ITrading.sol";
 import {IFeesEE} from "lib/ctf-exchange/src/exchange/interfaces/IFees.sol";
@@ -98,13 +99,18 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
     }
 
     /// @dev The orders (taker included) must cover exactly the market's unresolved questions: one order per
-    /// unresolved question, none on a resolved question, none twice, none from another market
+    /// unresolved question, none on a resolved question, none twice, none from another market. A market that is
+    /// already determined (a question resolved YES) is rejected: its other questions can only resolve NO but stay
+    /// open on the CTF until each is reported, and a LONG split would leave the winner's YES in the adapter.
     function validateAllUnresolvedQuestionsPresentLength(
         bytes32 marketId,
         OrderIntent calldata takerOrder,
         OrderIntent[] calldata makerOrders
     ) internal view {
-        uint256 questionCount = neg.getQuestionCount(marketId);
+        // One read for both the determined flag and the question count (they share a storage word)
+        MarketData md = MarketData.wrap(INegRiskAdapter.MarketData.unwrap(neg.getMarketData(marketId)));
+        if (MarketDataLib.determined(md)) revert MarketAlreadyDetermined();
+        uint256 questionCount = MarketDataLib.questionCount(md);
         uint256 unresolved; // bit i set: question i is unresolved
         for (uint256 i = 0; i < questionCount; i++) {
             bytes32 questionId = NegRiskIdLib.getQuestionId(marketId, uint8(i));
