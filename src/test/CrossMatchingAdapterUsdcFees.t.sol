@@ -136,18 +136,19 @@ contract CrossMatchingAdapterUsdcFeesTest is CrossMatchingAdapterTestBase {
         m.takerFillAmounts = _single(0.50e6);
         m.takerFeeAmounts = _single(0);
         m.makers[0].makerFeeAmounts = _pair(0, 0);
-        // caps: taker spends (1 - 0.80) + 0.30 = 0.50 -> 25_000; buyer pays 0.80 -> 40_000; seller gets 0.30 -> 15_000
-        _setFees(m, 25_000, 40_000, 15_000);
+        // caps: taker spends (1 - 0.80) + 0.30 = 0.50 -> 25_000; buyer pays 0.80, cap on min(0.80, 0.20) = 0.20 ->
+        // 10_000; seller gets 0.30, cap on min(0.30, 0.70) = 0.30 -> 15_000
+        _setFees(m, 25_000, 10_000, 15_000);
 
         Balances memory b = _balances();
         _hybrid(adapter, m);
         Balances memory a = _balances();
 
         assertEq(b.user1 - a.user1, 0.50e6 + 25_000, "taker: pay + fee");
-        assertEq(b.user2 - a.user2, 0.80e6 + 40_000, "NO buyer: pay + fee");
+        assertEq(b.user2 - a.user2, 0.80e6 + 10_000, "NO buyer: pay + fee");
         assertEq(ctf.balanceOf(user2, no[1]), 1e6, "NO buyer: every share bought");
         assertEq(a.user3 - b.user3, 0.30e6 - 15_000, "YES seller: proceeds - fee");
-        assertEq(a.receiver - b.receiver, 80_000, "receiver");
+        assertEq(a.receiver - b.receiver, 50_000, "receiver");
         _assertNoFeeLeftovers();
     }
 
