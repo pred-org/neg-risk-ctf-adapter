@@ -763,7 +763,11 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         uint256 cashValue;
         if ((parsedOrders[0].side == Side.SELL) == isLong) cashValue = makersIn;
         else if (makersIn < fillAmount) cashValue = fillAmount - makersIn;
-        ctfExchange.validateFee(parsedOrders[0].feeAmount, cashValue);
+        // Cap on min(cash, shares - cash) with fillAmount the shares, so a taker and its complement are capped the
+        // same, matching the exchange. cashValue can exceed fillAmount only when the combined price runs above 1
+        // (the taker trades above par); clamp the complement to 0 there, which caps that degenerate case at 0.
+        uint256 complement = fillAmount > cashValue ? fillAmount - cashValue : 0;
+        ctfExchange.validateFee(parsedOrders[0].feeAmount, complement < cashValue ? complement : cashValue);
     }
 
     /// @dev What the makers put into the set (see _validateTakerFee): LONG C, SHORT D

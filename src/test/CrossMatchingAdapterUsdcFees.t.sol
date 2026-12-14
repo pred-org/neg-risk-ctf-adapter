@@ -63,18 +63,19 @@ contract CrossMatchingAdapterUsdcFeesTest is CrossMatchingAdapterTestBase {
     function test_longTakerSell_feesFromProceeds() public {
         CrossMatch memory m = _longTakerSell();
 
-        _setFees(m, 30_001, 15_000, 15_000);
+        // Taker cash is 0.60 of 1 share, so the cap is on min(0.60, 0.40) = 0.40: max taker fee 20_000, not 30_000
+        _setFees(m, 20_001, 15_000, 15_000);
         vm.expectRevert(IFeesEE.FeeExceedsMaxRate.selector);
         _hybrid(adapter, m);
 
-        _setFees(m, 30_000, 15_000, 15_000);
+        _setFees(m, 20_000, 15_000, 15_000);
         Balances memory b = _balances();
         _hybrid(adapter, m);
         Balances memory a = _balances();
 
-        assertEq(a.user1 - b.user1, 0.60e6 - 30_000, "taker: proceeds - fee");
+        assertEq(a.user1 - b.user1, 0.60e6 - 20_000, "taker: proceeds - fee");
         assertEq(b.user2 - a.user2, 0.30e6 + 15_000, "maker: pay + fee");
-        assertEq(a.receiver - b.receiver, 60_000, "receiver");
+        assertEq(a.receiver - b.receiver, 50_000, "receiver");
         _assertNoFeeLeftovers();
     }
 
@@ -82,19 +83,20 @@ contract CrossMatchingAdapterUsdcFeesTest is CrossMatchingAdapterTestBase {
     function test_shortTakerBuy_feesInUsdc() public {
         CrossMatch memory m = _shortTakerBuy();
 
-        _setFees(m, 30_000, 15_001, 15_000);
+        // Taker cash is 0.60 of 1 share, so its cap is on min(0.60, 0.40) = 0.40: max taker fee 20_000
+        _setFees(m, 20_000, 15_001, 15_000);
         vm.expectRevert(IFeesEE.FeeExceedsMaxRate.selector);
         _hybrid(adapter, m);
 
-        _setFees(m, 30_000, 15_000, 15_000);
+        _setFees(m, 20_000, 15_000, 15_000);
         Balances memory b = _balances();
         _hybrid(adapter, m);
         Balances memory a = _balances();
 
-        assertEq(b.user1 - a.user1, 0.60e6 + 30_000, "taker: pay + fee");
+        assertEq(b.user1 - a.user1, 0.60e6 + 20_000, "taker: pay + fee");
         assertEq(ctf.balanceOf(user1, m.taker.tokenId), 1e6, "taker: every share bought");
         assertEq(a.user2 - b.user2, 0.30e6 - 15_000, "seller: proceeds - fee");
-        assertEq(a.receiver - b.receiver, 60_000, "receiver");
+        assertEq(a.receiver - b.receiver, 50_000, "receiver");
         _assertNoFeeLeftovers();
     }
 
@@ -183,7 +185,7 @@ contract CrossMatchingAdapterUsdcFeesTest is CrossMatchingAdapterTestBase {
     /// party's USDC differs by exactly its own fee. Kinds 0-3: cross shapes; 4-5: SINGLE (taker BUY / SELL).
     function testFuzz_feeOnlyChangesUsdc_allPaths(uint8 kind, uint256 takerFee, uint256 makerFee) public {
         kind = kind % 6;
-        uint256[6] memory takerMax = [uint256(20_000), 30_000, 30_000, 15_000, 25_000, 25_000];
+        uint256[6] memory takerMax = [uint256(20_000), 20_000, 20_000, 15_000, 25_000, 25_000];
         takerFee = bound(takerFee, 0, takerMax[kind]);
         makerFee = bound(makerFee, 0, kind < 4 ? 15_000 : 25_000);
         uint256 makers = kind < 4 ? 2 : 1;
@@ -247,7 +249,7 @@ contract CrossMatchingAdapterUsdcFeesTest is CrossMatchingAdapterTestBase {
     /// Every taker type (LONG/SHORT x BUY/SELL) against every mix of maker sides (both buy, both sell, one of each),
     /// with fills that don't divide evenly: the taker's cap is exactly 5% of the USDC it actually spends (BUY) or
     /// receives (SELL). Bits of `shape`: 0 SHORT, 1 taker sells, 2 / 3 first / second maker sells.
-    function testFuzz_takerCap_isActualCash_anyMakerMix(uint8 shape, uint256 fill) public {
+    function testFuzz_takerCap_symmetricBasis_anyMakerMix(uint8 shape, uint256 fill) public {
         bool takerBuys = shape & 2 == 0;
         fill = bound(fill, 1_000, 1e6);
         CrossMatch memory m = _mixedCross(shape, fill);
@@ -258,7 +260,9 @@ contract CrossMatchingAdapterUsdcFeesTest is CrossMatchingAdapterTestBase {
         uint256 cash = takerBuys ? before - usdc.balanceOf(user1) : usdc.balanceOf(user1) - before;
         vm.revertTo(snapshot);
 
-        uint256 cap = cash * 500 / 10_000;
+        // Cap on min(cash, shares - cash) with shares = fill, so a taker and its complement are capped the same.
+        uint256 complement = fill > cash ? fill - cash : 0;
+        uint256 cap = (complement < cash ? complement : cash) * 500 / 10_000;
         m.takerFeeAmounts[0] = cap + 1;
         vm.expectRevert(IFeesEE.FeeExceedsMaxRate.selector);
         _hybrid(adapter, m);

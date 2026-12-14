@@ -231,7 +231,8 @@ contract CrossMatchingAdapterInvariantsTest is CrossMatchingAdapterTestBase {
             }
             if (i == 0) continue;
 
-            uint256 fee = bound(feeSeeds[i - 1], 0, cash * 500 / 10_000);
+            // Symmetric cap: min(cash, shares - cash) with shares = e.fill (cash <= e.fill since price <= 1e6)
+            uint256 fee = bound(feeSeeds[i - 1], 0, (cash < e.fill - cash ? cash : e.fill - cash) * 500 / 10_000);
             m.makers[0].makerFeeAmounts[i - 1] = fee;
             e.usdc[i] = e.buys[i] ? -int256(cash + fee) : int256(cash) - int256(fee);
             e.receiver += fee;
@@ -251,7 +252,10 @@ contract CrossMatchingAdapterInvariantsTest is CrossMatchingAdapterTestBase {
         bool isLong
     ) internal view {
         int256 cash = (!e.buys[0]) == isLong ? int256(makersIn) : int256(e.fill) - int256(makersIn);
-        uint256 fee = bound(p.takerFee, 0, cash > 0 ? uint256(cash) * 500 / 10_000 : 0);
+        // Symmetric cap: min(cash, shares - cash) with shares = e.fill, clamped (cash can exceed e.fill above par)
+        uint256 ucash = cash > 0 ? uint256(cash) : 0;
+        uint256 basis = e.fill > ucash ? (e.fill - ucash < ucash ? e.fill - ucash : ucash) : 0;
+        uint256 fee = bound(p.takerFee, 0, basis * 500 / 10_000);
         m.takerFeeAmounts[0] = fee;
         e.usdc[0] = e.buys[0] ? -cash - int256(fee) : cash - int256(fee);
         e.receiver += fee;
