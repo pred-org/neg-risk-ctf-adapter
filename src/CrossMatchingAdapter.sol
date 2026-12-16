@@ -745,8 +745,8 @@ contract CrossMatchingAdapter is ReentrancyGuard, ERC1155TokenReceiver, AssetOpe
         });
     }
 
-    /// @dev Caps the taker's fee like the exchange does: on the cash the taker actually spends (BUY) or
-    /// receives (SELL), not on what it signed for. That cash is whatever the makers do not cover:
+    /// @dev Caps the taker's fee like the exchange does: on min(cash, shares - cash), where the cash is what the taker
+    /// actually spends (BUY) or receives (SELL), not what it signed for. That cash is whatever the makers do not cover:
     /// - LONG: the makers put in C = sum of BUY payAmount + sum of SELL (fill - counterPayAmount).
     ///   A BUY taker spends fill - C, pulled exactly (_recordTakerBuy); a SELL taker receives C.
     ///   If C covers the whole set, a BUY taker pays its signed price and gets the surplus back: its cap is 0.
